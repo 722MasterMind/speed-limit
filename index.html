@@ -105,6 +105,7 @@ dialog .controls{gap:10px;margin-top:14px}
       <button id="test">Test voice</button>
       <button class="toggle" id="tPhotos" aria-pressed="true">Photos <i>On</i></button>
       <button class="toggle" id="gallery">Gallery <i>0</i></button>
+      <button id="demo" class="wide">Demo drive (test photos &amp; warnings)</button>
     </div>
     <p class="note">Limits come from OpenStreetMap and can be missing or wrong. Posted signs always win. Heads-up warnings assume you keep going straight on the same road. Keep this screen open while driving.</p>
   </div>
@@ -451,6 +452,41 @@ $('tGender').addEventListener('click', () => {
   say('Speed limit 45. Voice is working.', true);                     // preview the new voice right away
 });
 $('test').addEventListener('click', () => say('Speed limit 45. Voice is working.', true));
+
+/* ---------- demo drive: a pretend 1½-minute drive on a made-up road, no GPS or internet needed ---------- */
+let demoTimer = null, demoWarn = false;
+const DEMO_O = [40, -75], demoPt = y => [DEMO_O[0] + y / 110540, DEMO_O[1]];   // y = metres north of origin
+function demoLine(a, b) { const r = []; for (let y = a; y <= b; y += 100) r.push(demoPt(y)); return r; }
+function startDemo() {
+  if (watchId != null) return showErr('Tap Stop first, then run the demo.');
+  if (!photoKeys.length) showErr('No photos in the gallery yet, so the sign will show numbers only. Add some under Gallery.'); else showErr('');
+  demoWarn = opt.warn; opt.warn = true;                               // so the red speeding warning shows; restored afterwards
+  ways = [
+    { id: -1, tags: { highway: 'primary', name: 'Demo Road', maxspeed: '35 mph' }, pts: demoLine(-1000, 0), oneway: false },
+    { id: -2, tags: { highway: 'primary', name: 'Demo Road', maxspeed: '45 mph' }, pts: demoLine(0, 2000), oneway: false }
+  ];
+  nodes = new Map();
+  for (const w of ways) w.pts.forEach((p, idx) => { const k = key(p); (nodes.get(k) || nodes.set(k, []).get(k)).push({ w, idx }); });
+  center = demoPt(500); fetching = false;
+  announced = null; pending = null; warnedAhead = null; curWay = null; last = null; heading = 0; lastWarn = 0;
+  $('demo').textContent = 'Stop demo'; $('go').disabled = true;
+  say('Demo drive starting');
+  let y = -400, t = 0;
+  demoTimer = setInterval(() => {
+    const mph = t < 27 ? 35 : t < 60 ? 45 : 58, mps = mph * 0.44704;   // 35 zone → 45 zone → speeding
+    y += mps; t++;
+    if (y > 1600) return endDemo();
+    const p = demoPt(y);
+    onFix({ coords: { latitude: p[0], longitude: p[1], accuracy: 5, speed: mps, heading: 0 } });
+  }, 1000);
+}
+function endDemo() {
+  clearInterval(demoTimer); demoTimer = null;
+  opt.warn = demoWarn; ways = []; nodes = new Map(); center = null;
+  stop();
+  $('demo').textContent = 'Demo drive (test photos & warnings)'; $('go').disabled = false;
+}
+$('demo').addEventListener('click', () => demoTimer ? endDemo() : startDemo());
 
 /* ---------- photo gallery ---------- */
 // One-time setup: paste the OAuth Client ID from Google Cloud Console (APIs & Services › Credentials) here.
