@@ -29,17 +29,21 @@ main{max-width:520px;margin:0 auto;min-height:100%;display:flex;flex-direction:c
 .sign b{display:block;font-weight:900;font-size:clamp(120px,46vw,210px);line-height:.95;font-variant-numeric:tabular-nums}
 .sign.unknown b{color:#b9bec4}
 .sign.pulse{transform:scale(1.04)}
-.sign.over{box-shadow:0 0 0 6px var(--red),0 12px 40px #0008}
+.sign.t1{box-shadow:0 0 0 6px var(--amber),0 12px 40px #0008}
+.sign.t2{box-shadow:0 0 0 8px var(--red),0 12px 40px #0008}
+.sign.t3{box-shadow:0 0 0 12px var(--red),0 0 60px 10px #f00a}
 .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .speed{font-weight:900;font-size:52px;line-height:1;font-variant-numeric:tabular-nums}
 .speed span{font-size:18px;color:var(--dim);font-weight:600;margin-left:4px}
-.speed.over{color:var(--red)}
+.speed.t1{color:var(--amber)}
+.speed.t2,.speed.t3{color:var(--red)}
 .road{font-size:18px;font-weight:600;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .status{font-size:14px;color:var(--dim);display:flex;gap:8px;align-items:center}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--dim);flex:none}
 .dot.ok{background:var(--ok)}.dot.warn{background:var(--amber)}.dot.err{background:var(--red)}
 .controls{margin-top:auto;display:grid;gap:12px}
 button{font:inherit;font-weight:800;border:0;border-radius:16px;min-height:56px;font-size:19px;cursor:pointer;color:var(--ink);background:#1b1f26}
+button:disabled{opacity:.35}
 button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
 #go{background:var(--amber);color:#111;min-height:68px;font-size:22px}
 #go.on{background:#2a2f38;color:var(--ink)}
@@ -70,6 +74,17 @@ button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
 .msg.red{background:#c4161cdd;color:#fff}
 .msg.amber{background:#ffb627e6;color:#111}
 .msg.limit{background:#ffffffeb;color:#111}
+.msg span{font-weight:800;font-size:clamp(20px,6vw,30px);margin-top:8px;letter-spacing:.03em}
+.sign.msgon .gal{display:block}
+/* speeding tiers: 5–8 over, 9–12 over, 13+ over */
+.msg.t1{background:#ffb627f0;color:#111}
+.msg.t2{background:#d4141cf2;color:#fff;animation:throb 1s ease-in-out infinite}
+.msg.t3{color:#fff;animation:strobe 1s steps(1) infinite}
+@keyframes throb{50%{background:#8e0b10f2}}
+@keyframes strobe{0%{background:#ff0000;color:#fff}50%{background:#fff;color:#d00}}
+body.alarm{animation:bgflash 1s steps(1) infinite}
+@keyframes bgflash{0%{background:#6a0000}50%{background:var(--bg)}}
+@media (prefers-reduced-motion:reduce){.msg.t2,.msg.t3,body.alarm{animation:none}.msg.t3{background:#ff0000}}
 dialog{background:#14171c;color:var(--ink);border:0;border-radius:20px;padding:20px;width:min(480px,92vw)}
 dialog::backdrop{background:#000b}
 dialog h2{margin:0 0 6px;font-size:22px}
@@ -83,7 +98,7 @@ dialog .controls{gap:10px;margin-top:14px}
   <div class="sign unknown" id="sign"><div class="sign-in"><small>SPEED</small><small>LIMIT</small><b id="limit">--</b>
     <div class="gal" aria-hidden="true"><img id="g0" alt=""><img id="g1" alt="">
       <div class="mini"><div>SPEED LIMIT<b id="gLim">--</b></div></div>
-      <div class="msg" id="msg"><em id="msgH"></em><strong id="msgT"></strong></div>
+      <div class="msg" id="msg"><em id="msgH"></em><strong id="msgT"></strong><span id="msgS"></span></div>
     </div></div></div>
 
   <div class="row">
@@ -98,13 +113,12 @@ dialog .controls{gap:10px;margin-top:14px}
     <button id="go">Start</button>
     <div class="opts">
       <button class="toggle" id="tVoice" aria-pressed="true">Voice <i>On</i></button>
-      <button class="toggle" id="tWarn" aria-pressed="false">Speeding alert <i>Off</i></button>
-      <button class="toggle" id="tOver" aria-pressed="false">Alert at <i>+5</i></button>
-      <button class="toggle" id="tLead" aria-pressed="true">Heads-up <i>20 s</i></button>
       <button class="toggle" id="tGender" aria-pressed="false">Voice type <i>Female</i></button>
-      <button id="test">Test voice</button>
+      <button class="toggle" id="tWarn" aria-pressed="false">Speeding alert <i>Off</i></button>
+      <button class="toggle" id="tLead" aria-pressed="true">Heads-up <i>20 s</i></button>
       <button class="toggle" id="tPhotos" aria-pressed="true">Photos <i>On</i></button>
       <button class="toggle" id="gallery">Gallery <i>0</i></button>
+      <button id="test" class="wide">Test voice</button>
       <button id="demo" class="wide">Demo drive (test photos &amp; warnings)</button>
     </div>
     <p class="note">Limits come from OpenStreetMap and can be missing or wrong. Posted signs always win. Heads-up warnings assume you keep going straight on the same road. Keep this screen open while driving.</p>
@@ -133,13 +147,16 @@ const ROADS = 'motorway|trunk|primary|secondary|tertiary|unclassified|residentia
 const store = (() => { try { return JSON.parse(localStorage.getItem('slp') || '{}'); } catch { return {}; } })();
 const LEADS = [{ t: 'Off' }, { t: '10 s', s: 10 }, { t: '20 s', s: 20 }, { t: '30 s', s: 30 }, { t: '500 ft', m: 152 }, { t: '1000 ft', m: 305 }, { t: '¼ mi', m: 402 }, { t: '½ mi', m: 805 }];
 const LOOKAHEAD = 1300;
-const opt = { voice: store.voice ?? true, warn: store.warn ?? false, over: store.over ?? 5, lead: store.lead ?? 2, gender: store.gender === 'male' ? 'male' : 'female', photos: store.photos ?? true };
+const opt = { voice: store.voice ?? true, warn: store.warn ?? false, lead: store.lead ?? 2, gender: store.gender === 'male' ? 'male' : 'female', photos: store.photos ?? true };
 const save = () => { try { localStorage.setItem('slp', JSON.stringify(opt)); } catch {} };
 
 let changeUntil = 0;
 let watchId = null, wakeLock = null, ways = [], center = null, fetching = false;
 let nodes = new Map(), warnedAhead = null;
 let last = null, heading = null, curWay = null, announced = null, pending = null, pendingCount = 0, lastWarn = 0;
+let tier = 0, tierCand = 0, tierCount = 0;                           // speeding tier: 0 ok, 1 = 5–8 over, 2 = 9–12 over, 3 = 13+ over
+const TIER_REPEAT = [0, 30000, 15000, 20000];                        // how often each tier repeats its alert (ms); 13+ has ~6 s of siren first
+let notSlowId = null;
 
 /* ---------- geometry ---------- */
 const toXY = (lat, lon, o) => [(lon - o[1]) * Math.cos(o[0] * Math.PI / 180) * 111320, (lat - o[0]) * 110540];
@@ -380,16 +397,31 @@ function onFix(p) {
     }
   }
 
-  const over = announced != null && mph != null && mph > announced + opt.over;
-  $('speed').classList.toggle('over', over);
-  $('sign').classList.toggle('over', over && opt.warn);
-  if (over && opt.warn && Date.now() - lastWarn > 30000) { lastWarn = Date.now(); say(`Slow down. Limit is ${announced}`); }
+  // speeding tiers; a tier must hold for two fixes in a row so one GPS glitch can't set off the alarm
+  const by = announced != null && mph != null ? Math.round(mph) - announced : 0;
+  const raw = by >= 13 ? 3 : by >= 9 ? 2 : by >= 5 ? 1 : 0;
+  if (raw === tierCand) tierCount++; else { tierCand = raw; tierCount = 1; }
+  const prevTier = tier;
+  if (tierCount >= 2) tier = tierCand;
+  for (const k of [1, 2, 3]) { $('speed').classList.toggle('t' + k, tier === k); $('sign').classList.toggle('t' + k, opt.warn && tier === k); }
+  document.body.classList.toggle('alarm', opt.warn && tier === 3);
+  if (opt.warn && tier > 0 && (tier > prevTier || Date.now() - lastWarn > TIER_REPEAT[tier])) { lastWarn = Date.now(); speedAlert(tier, by); }
+
+  // limit drops ahead and you're still well above it ~8 seconds before the change
+  const notSlowing = opt.warn && ah && ah.limit < announced && mph != null && mph > ah.limit + 5 && ah.dist <= Math.max(120, mph * 0.44704 * 8);
+  if (notSlowing && notSlowId !== ah.id) {
+    notSlowId = ah.id;
+    setTimeout(() => say('Hey, what the hell?... Speed limit drops ahead, and you aren’t slowing down!'), tones([[0, 0.15, 1000, 1000], [0.22, 0.15, 1000, 1000]], 'triangle', 0.8) + 100);
+  }
 
   // photos fill the sign once a limit is known; warnings sit on top of them
   setGallery(opt.photos && photoKeys.length > 0 && announced != null && mph != null);
   $('gLim').textContent = announced ?? '--';
-  if (over && opt.warn) showMsg('red', 'SLOW DOWN', announced);
+  if (opt.warn && tier === 3) showMsg('t3', 'DANGER', announced, `SLOW DOWN · ${by} MPH OVER`);
+  else if (opt.warn && tier === 2) showMsg('t2', 'SLOW DOWN NOW', announced, `${by} MPH OVER`);
+  else if (opt.warn && tier === 1) showMsg('t1', 'SLOW DOWN', announced, `${by} MPH OVER`);
   else if (Date.now() < changeUntil) showMsg('limit', 'SPEED LIMIT', announced);
+  else if (notSlowing) showMsg('t2', 'SLOW DOWN', ah.limit, `LIMIT DROPS ${shownDist(ah.dist).toUpperCase()}`);
   else if (ah && warnedAhead === ah.id) showMsg('amber', `${ah.limit < announced ? 'DROPS' : 'RISES'} TO ${ah.limit}`, shownDist(ah.dist).replace('in ', ''));
   else showMsg(null);
 }
@@ -409,6 +441,7 @@ async function start() {
   if (location.protocol !== 'https:' && location.hostname !== 'localhost') return showErr('Location only works when this page is opened from an https:// address.');
   showErr('');
   say('Speed limit alerts on');                                       // unlocks audio on iOS (needs a tap)
+  unlockAudio();
   watchId = navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
   await keepAwake();
   $('go').textContent = 'Stop'; $('go').classList.add('on');
@@ -419,7 +452,8 @@ function stop() {
   watchId = null; announced = null; warnedAhead = null; $('ahead').classList.remove('show'); pending = null; curWay = null;
   try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
   $('go').textContent = 'Start'; $('go').classList.remove('on');
-  setGallery(false); showMsg(null);
+  setGallery(false); showMsg(null); tier = tierCand = tierCount = 0; document.body.classList.remove('alarm');
+  for (const k of [1, 2, 3]) { $('speed').classList.remove('t' + k); $('sign').classList.remove('t' + k); }
   showLimit(null); $('road').textContent = 'Stopped'; setStatus('', 'Tap Start when the phone is mounted.');
 }
 async function keepAwake() {
@@ -434,7 +468,6 @@ function showErr(t) { $('err').textContent = t; $('err').style.display = t ? 'bl
 function paint() {
   $('tVoice').setAttribute('aria-pressed', opt.voice); $('tVoice').querySelector('i').textContent = opt.voice ? 'On' : 'Off';
   $('tWarn').setAttribute('aria-pressed', opt.warn); $('tWarn').querySelector('i').textContent = opt.warn ? 'On' : 'Off';
-  $('tOver').querySelector('i').textContent = '+' + opt.over;
   $('tLead').setAttribute('aria-pressed', opt.lead > 0); $('tLead').querySelector('i').textContent = LEADS[opt.lead].t;
   $('tGender').querySelector('i').textContent = opt.gender === 'male' ? 'Male' : 'Female';
   $('tPhotos').setAttribute('aria-pressed', opt.photos); $('tPhotos').querySelector('i').textContent = opt.photos ? 'On' : 'Off';
@@ -445,7 +478,6 @@ $('tPhotos').addEventListener('click', () => { opt.photos = !opt.photos; save();
 $('go').addEventListener('click', () => watchId == null ? start() : stop());
 $('tVoice').addEventListener('click', () => { opt.voice = !opt.voice; save(); paint(); });
 $('tWarn').addEventListener('click', () => { opt.warn = !opt.warn; save(); paint(); });
-$('tOver').addEventListener('click', () => { opt.over = { 0: 5, 5: 10, 10: 15, 15: 0 }[opt.over] ?? 5; save(); paint(); });
 $('tLead').addEventListener('click', () => { opt.lead = (opt.lead + 1) % LEADS.length; save(); paint(); });
 $('tGender').addEventListener('click', () => {
   opt.gender = opt.gender === 'male' ? 'female' : 'male'; save(); paint(); pickVoice();
@@ -463,20 +495,25 @@ function startDemo() {
   demoWarn = opt.warn; opt.warn = true;                               // so the red speeding warning shows; restored afterwards
   ways = [
     { id: -1, tags: { highway: 'primary', name: 'Demo Road', maxspeed: '35 mph' }, pts: demoLine(-1000, 0), oneway: false },
-    { id: -2, tags: { highway: 'primary', name: 'Demo Road', maxspeed: '45 mph' }, pts: demoLine(0, 2000), oneway: false }
+    { id: -2, tags: { highway: 'primary', name: 'Demo Road', maxspeed: '45 mph' }, pts: demoLine(0, 2000), oneway: false },
+    { id: -3, tags: { highway: 'primary', name: 'Demo Road', maxspeed: '30 mph' }, pts: demoLine(2000, 3000), oneway: false }
   ];
+  notSlowId = null;
   nodes = new Map();
   for (const w of ways) w.pts.forEach((p, idx) => { const k = key(p); (nodes.get(k) || nodes.set(k, []).get(k)).push({ w, idx }); });
   center = demoPt(500); fetching = false;
   announced = null; pending = null; warnedAhead = null; curWay = null; last = null; heading = 0; lastWarn = 0;
   $('demo').textContent = 'Stop demo'; $('go').disabled = true;
-  say('Demo drive starting');
+  say('Demo drive starting'); unlockAudio();
+  tier = tierCand = tierCount = 0;
   let y = -400, t = 0;
   demoTimer = setInterval(() => {
-    const mph = t < 27 ? 35 : t < 60 ? 45 : 58, mps = mph * 0.44704;   // 35 zone → 45 zone → speeding
+    // 35 zone → 45 zone → 6 over → 10 over → 15 over → back to 45, limit drops to 30 ahead but you don't slow → 15 over
+    const mph = t < 27 ? 35 : t < 42 ? 45 : t < 54 ? 51 : t < 66 ? 55 : t < 84 ? 60 : 45, mps = mph * 0.44704;
     y += mps; t++;
-    if (y > 1600) return endDemo();
+    if (y > 2420) return endDemo();
     const p = demoPt(y);
+    center = p;                                                       // keep the app from fetching real map data
     onFix({ coords: { latitude: p[0], longitude: p[1], accuracy: 5, speed: mps, heading: 0 } });
   }, 1000);
 }
@@ -545,10 +582,70 @@ function setGallery(on) {
   clearInterval(slideTimer); slideTimer = null;
   if (on) { slideIdx = Math.floor(Math.random() * photoKeys.length); nextSlide(); slideTimer = setInterval(nextSlide, SLIDE_MS); }
 }
-function showMsg(kind, head, text) {
-  const el = $('msg');
+function showMsg(kind, head, text, sub) {
+  const el = $('msg'), sign = $('sign');
   el.className = 'msg' + (kind ? ' show ' + kind : '');
-  if (kind) { $('msgH').textContent = head; $('msgT').textContent = text ?? '--'; }
+  // speeding warnings cover the sign even with no photos; the others only sit on top of photos
+  sign.classList.toggle('msgon', !!kind && /^t\d/.test(kind));
+  if (kind) { $('msgH').textContent = head; $('msgT').textContent = text ?? '--'; $('msgS').textContent = sub || ''; }
+}
+
+/* ---------- alarm sounds (Web Audio; unlocked by the Start / Demo tap) ---------- */
+let actx = null;
+function unlockAudio() {
+  try {
+    actx ||= new (window.AudioContext || window.webkitAudioContext)();
+    actx.resume();
+    const s = actx.createBufferSource(); s.buffer = actx.createBuffer(1, 1, 22050); s.connect(actx.destination); s.start(0);
+  } catch {}
+}
+// tones: [startSec, durSec, fromHz, toHz]
+function tones(list, type = 'sine', vol = 0.6) {
+  if (!actx) return 0;
+  try {
+    actx.resume();
+    const t0 = actx.currentTime + 0.05;
+    for (const [s, d, f1, f2] of list) {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = type; o.frequency.setValueAtTime(f1, t0 + s); o.frequency.linearRampToValueAtTime(f2, t0 + s + d);
+      g.gain.setValueAtTime(0, t0 + s); g.gain.linearRampToValueAtTime(vol, t0 + s + 0.02); g.gain.setValueAtTime(vol, t0 + s + d - 0.03); g.gain.linearRampToValueAtTime(0, t0 + s + d);
+      o.connect(g).connect(actx.destination); o.start(t0 + s); o.stop(t0 + s + d + 0.05);
+    }
+    return Math.max(...list.map(([s, d]) => s + d)) * 1000;
+  } catch { return 0; }
+}
+// air-raid style wail: slow rise, hold, fall; two slightly detuned harsh oscillators for that siren growl
+function siren(count) {
+  if (!actx) return 0;
+  try {
+    actx.resume();
+    const t0 = actx.currentTime + 0.05, W = 2.0;                      // each wail lasts 2 s
+    const g = actx.createGain(); g.connect(actx.destination);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(1, t0 + 0.15);
+    g.gain.setValueAtTime(1, t0 + count * W - 0.2); g.gain.linearRampToValueAtTime(0, t0 + count * W);
+    for (const [type, detune] of [['sawtooth', 0], ['square', 12]]) {
+      const o = actx.createOscillator(); o.type = type; o.detune.value = detune;
+      for (let i = 0; i < count; i++) {
+        const s = t0 + i * W;
+        o.frequency.setValueAtTime(380, s);
+        o.frequency.exponentialRampToValueAtTime(1150, s + 1.0);       // wind up
+        o.frequency.setValueAtTime(1150, s + 1.3);                     // hold
+        o.frequency.exponentialRampToValueAtTime(420, s + W);          // wind down
+      }
+      o.connect(g); o.start(t0); o.stop(t0 + count * W + 0.05);
+    }
+    return count * W * 1000;
+  } catch { return 0; }
+}
+function speedAlert(level, by) {
+  let ms = 0;
+  if (level === 1) ms = tones([[0, 0.18, 880, 880]]);                                            // one soft chime
+  if (level === 2) ms = tones([[0, 0.15, 1000, 1000], [0.22, 0.15, 1000, 1000], [0.44, 0.15, 1000, 1000]], 'triangle', 0.8);
+  if (level === 3) ms = siren(3);                                                                 // three air-raid wails, then "Danger!"
+  const words = level === 3 ? `Danger! Slow down now! You are ${by} miles per hour over the limit.`
+    : level === 2 ? `Slow down now. You are ${by} over the limit of ${announced}.`
+    : `Slow down. Limit is ${announced}.`;
+  setTimeout(() => say(words), ms + 100);
 }
 
 /* add from the iPhone photo library */
