@@ -284,10 +284,14 @@ const shownDist = m => m < 241 ? `in ${Math.round(m * 3.28084 / 50) * 50} ft` : 
 // Browsers don't report a voice's gender, so match on the known voice names for iPhone, Android, Windows, Mac and Chrome.
 const MALE_RE = /\b(male|man|alex|aaron|arthur|daniel|fred|gordon|oliver|rishi|tom|evan|nathan|reed|rocko|grandpa|eddy|ralph|albert|junior|david|mark|guy|ryan|george|james|christopher|eric|roger|steffan|brian|davis|tony|jason)\b|en-[a-z]{2}-x-(iol|iom|tpd|rjs|gbd|gbb|aud)/i;
 const FEMALE_RE = /\b(female|woman|samantha|ava|allison|susan|victoria|karen|moira|tessa|serena|kate|martha|catherine|fiona|veena|nicky|zoe|joelle|flo|sandy|shelley|grandma|kathy|zira|aria|jenny|hazel|susan|heera|libby|sonia|michelle|emma|ana|sara|nancy|jane|google us english)\b|en-[a-z]{2}-x-(sfg|tpf|tpc|iog|iob|ioc|gba|gbc|gbg|aua|auc)/i;
-let voice = null, voiceFallback = false;
+// Apple's novelty/robot voices often stay silent or sound wrong, so never pick them
+const NOVELTY_RE = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|ralph|kathy|fred|deranged|hysterical|pipe organ)\b/i;
+let voice = null, voiceFallback = false, voiceBroken = false;
 function pickVoice() {
+  voiceBroken = false;
   try {
-    const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.replace('_', '-').toLowerCase().startsWith('en'));
+    const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.replace('_', '-').toLowerCase().startsWith('en') && !NOVELTY_RE.test(v.name))
+      .sort((a, b) => /enhanced|premium/i.test(b.name + b.voiceURI) - /enhanced|premium/i.test(a.name + a.voiceURI));
     const want = opt.gender === 'male' ? MALE_RE : FEMALE_RE, avoid = opt.gender === 'male' ? FEMALE_RE : MALE_RE;
     const fits = v => want.test(v.name + ' ' + v.voiceURI) && !(opt.gender === 'male' && /female/i.test(v.name));
     const us = v => /en-us/i.test(v.lang.replace('_', '-'));
@@ -301,20 +305,38 @@ if ('speechSynthesis' in window) { pickVoice(); try { speechSynthesis.onvoicesch
 function say(text, test) {
   if (!opt.voice && !test) return;
   if (!('speechSynthesis' in window)) { if (test) showErr('This browser can’t speak. Open the page in Safari (not inside another app’s preview).'); return; }
-  try {
-    // iOS Safari drops an utterance queued right after cancel(), so only cancel when something is actually speaking
-    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
-    speechSynthesis.resume();
+  const shift = opt.gender === 'male' ? 0.7 : 1.2;
+  // useChosen=false falls back to the phone's default voice, pitched toward the chosen type
+  const make = useChosen => {
     const u = new SpeechSynthesisUtterance(text);
-    u.rate = 1; u.volume = 1; u.lang = voice ? voice.lang : 'en-US'; if (voice) u.voice = voice;
-    u.pitch = voiceFallback ? (opt.gender === 'male' ? 0.7 : 1.2) : 1;
-    if (test) {
-      let started = false;
-      u.onstart = () => { started = true; showErr(''); };
-      u.onerror = e => showErr('Voice error: ' + (e.error || 'unknown') + '. Check that Silent mode is off and the volume is up.');
-      setTimeout(() => { if (!started) showErr('No sound? Turn off Silent mode (the ring switch or Action button) and raise the volume. iPhone mutes web-page speech in Silent mode.'); }, 2500);
-    }
-    setTimeout(() => speechSynthesis.speak(u), speechSynthesis.speaking ? 120 : 0);
+    u.rate = 1; u.volume = 1; u.lang = 'en-US';
+    u.pitch = shift;
+    if (useChosen && voice) try { u.voice = voice; u.lang = voice.lang; u.pitch = voiceFallback ? shift : 1; } catch { voiceBroken = true; }
+    return u;
+  };
+  const tried = useChosen => `Voice tried: ${useChosen && voice ? voice.name : 'iPhone default'} (${speechSynthesis.getVoices().length} voices on this phone).`;
+  const run = useChosen => {
+    const u = make(useChosen); let started = false;
+    window.__utt = u;                                                  // Safari can drop an utterance that isn't referenced anywhere
+    u.onstart = () => { started = true; if (test) showErr(''); };
+    u.onerror = e => {
+      if (started || e.error === 'interrupted' || e.error === 'canceled') return;
+      if (useChosen && voice) { voiceBroken = true; return run(false); }
+      if (test) showErr(`Voice error: ${e.error || 'unknown'}. ${tried(false)}`);
+    };
+    setTimeout(() => {
+      if (started) return;
+      if (useChosen && voice) { voiceBroken = true; speechSynthesis.cancel(); return setTimeout(() => run(false), 150); }
+      if (test) showErr(`No sound. Check the volume buttons, and that sound isn't going to a Bluetooth speaker or car. ${tried(false)}`);
+    }, 2500);
+    speechSynthesis.speak(u);
+  };
+  try {
+    speechSynthesis.resume();
+    const chosen = !!voice && !voiceBroken;
+    // speak right inside the tap (iPhone ignores speech started later); if something is talking, cancel it and wait a beat
+    if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(() => run(chosen), 150); }
+    else run(chosen);
   } catch (e) { if (test) showErr('Voice failed: ' + e.message); }
 }
 
