@@ -29,6 +29,10 @@ main{max-width:520px;margin:0 auto;min-height:100%;display:flex;flex-direction:c
 .brand{font-weight:700;font-size:15px;letter-spacing:.02em;color:var(--dim)}
 .icon-btn{width:44px;height:44px;min-height:0;border-radius:50%;display:grid;place-items:center;padding:0;background:var(--card);border:1px solid var(--edge)}
 .icon-btn svg{width:22px;height:22px}
+.top-r{display:flex;gap:10px}
+.icon-btn[aria-pressed=false]{color:var(--dim)}
+.icon-btn[aria-pressed=false] .slash{display:block}
+.slash{display:none}
 
 /* the sign */
 .sign{background:#fff;color:#111;border-radius:26px;padding:10px;box-shadow:0 18px 50px #0009,0 0 0 1px #fff2 inset;
@@ -115,8 +119,9 @@ dialog::backdrop{background:#000a}
 /* photo gallery inside the sign */
 .gal{position:absolute;inset:0;display:none;background:#111;border-radius:10px;overflow:hidden}
 .sign.photos .gal{display:block}
-.gal img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transform:scale(1.04);transition:opacity 1.6s ease,transform 10s linear}
-.gal img.on{opacity:1;transform:scale(1)}
+.gal img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity 1.6s ease}
+.gal img.bg{object-fit:cover;filter:blur(22px) brightness(.55) saturate(1.2);transform:scale(1.15)}   /* soft fill behind the full photo */
+.gal img.on{opacity:1}
 .gal .mini{position:absolute;top:8px;right:8px;box-shadow:0 4px 14px #0009}
 .msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;line-height:1;
   opacity:0;pointer-events:none;transition:opacity .35s,background .5s;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
@@ -147,10 +152,13 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
 <body>
 <main>
   <div class="top"><span class="brand">SPEED LIMIT</span>
+    <div class="top-r">
+    <button class="icon-btn" id="qPhotos" aria-label="Display gallery" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/><path class="slash" d="M3 3l18 18"/></svg></button>
     <button class="icon-btn" id="openSet" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+    </div>
   </div>
   <div class="sign unknown" id="sign"><div class="sign-in"><small>SPEED</small><small>LIMIT</small><b id="limit">--</b>
-    <div class="gal" aria-hidden="true"><img id="g0" alt=""><img id="g1" alt="">
+    <div class="gal" aria-hidden="true"><img id="b0" class="bg" alt=""><img id="b1" class="bg" alt=""><img id="g0" alt=""><img id="g1" alt="">
       <div class="mini"><div>SPEED LIMIT<b id="gLim">--</b></div></div>
       <div class="msg" id="msg"><em id="msgH"></em><strong id="msgT"></strong><span id="msgS"></span></div>
     </div></div></div>
@@ -201,7 +209,7 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
 
   <div class="group"><h3>Photos in the sign</h3>
     <div class="list">
-      <button class="toggle" id="tPhotos" aria-pressed="true">Show photos <i>On</i></button>
+      <button class="toggle" id="tPhotos" aria-pressed="true">Display gallery <i>On</i></button>
       <button class="toggle" id="gallery">Gallery <i>0</i></button>
     </div>
   </div>
@@ -657,6 +665,7 @@ function paint() {
   tog('tWarn', opt.warn, opt.warn ? 'On' : 'Off');
   tog('tLead', opt.lead > 0, LEADS[opt.lead].t);
   tog('tPhotos', opt.photos, opt.photos ? 'On' : 'Off');
+  $('qPhotos').setAttribute('aria-pressed', opt.photos); $('qPhotos').setAttribute('aria-label', opt.photos ? 'Hide gallery' : 'Show gallery');
   tog('tSalty', opt.salty && opt.style !== 'classic', opt.style === 'classic' ? 'Clean' : opt.salty ? 'Salty' : 'Clean');
   $('tSalty').disabled = opt.style === 'classic';
   for (const b of document.querySelectorAll('#segGender button')) b.setAttribute('aria-pressed', b.dataset.g === opt.gender);
@@ -665,7 +674,9 @@ function paint() {
   $('gCount').textContent = photoKeys.length ? `${photoKeys.length} photo${photoKeys.length > 1 ? 's' : ''} saved on this phone. They show inside the sign while you drive.` : 'No photos yet.';
 }
 const sample = () => say(line('test'), true);
-$('tPhotos').addEventListener('click', () => { opt.photos = !opt.photos; save(); paint(); if (!opt.photos) setGallery(false); });
+const togglePhotos = () => { opt.photos = !opt.photos; save(); paint(); if (!opt.photos) setGallery(false); };
+$('tPhotos').addEventListener('click', togglePhotos);
+$('qPhotos').addEventListener('click', togglePhotos);   // one tap from the driving screen
 $('go').addEventListener('click', () => watchId == null ? start() : stop());
 $('tVoice').addEventListener('click', () => { opt.voice = !opt.voice; save(); paint(); });
 $('tWarn').addEventListener('click', () => { opt.warn = !opt.warn; save(); paint(); });
@@ -764,9 +775,10 @@ async function nextSlide() {
   if (!blob) return;
   const back = 1 - front, im = $('g' + back);
   if (slideUrls[back]) URL.revokeObjectURL(slideUrls[back]);
-  im.src = slideUrls[back] = URL.createObjectURL(blob);
+  im.src = $('b' + back).src = slideUrls[back] = URL.createObjectURL(blob);
   try { await im.decode(); } catch {}
-  im.classList.add('on'); $('g' + front).classList.remove('on'); front = back;
+  for (const k of ['g', 'b']) { $(k + back).classList.add('on'); $(k + front).classList.remove('on'); }
+  front = back;
 }
 function setGallery(on) {
   const sign = $('sign');
