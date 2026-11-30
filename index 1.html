@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Speed Limit">
+<meta name="theme-color" content="#0d0f12">
+<title>Speed Limit Announcer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, glanceable, built for a dashboard mount at night
+   IDEA: a real US speed-limit sign, the only thing worth looking at
+   PICTURE: the sign itself, huge, centred
+   COLOUR and TYPE: asphalt black ground, sign white, one amber accent for warnings; Overpass (highway-sign lettering)
+   LAYOUT: sign on top, current speed + road below, big controls at the thumb end */
+:root{--bg:#0d0f12;--ink:#e9edf1;--dim:#8a939d;--line:#232830;--amber:#ffb627;--red:#ff4d4d;--ok:#3ddc84}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Overpass,system-ui,sans-serif;overflow-x:clip;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-user-select:none;user-select:none}
+main{max-width:520px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;gap:18px;padding:20px 18px 24px}
+.sign{background:#fff;color:#111;border-radius:22px;padding:10px;box-shadow:0 12px 40px #0008;transition:transform .25s}
+.sign-in{border:6px solid #111;border-radius:14px;text-align:center;padding:14px 8px 6px}
+.sign small{display:block;font-weight:800;font-size:clamp(26px,9vw,44px);line-height:1;letter-spacing:.02em}
+.sign b{display:block;font-weight:900;font-size:clamp(120px,46vw,210px);line-height:.95;font-variant-numeric:tabular-nums}
+.sign.unknown b{color:#b9bec4}
+.sign.pulse{transform:scale(1.04)}
+.sign.t1{box-shadow:0 0 0 6px var(--amber),0 12px 40px #0008}
+.sign.t2{box-shadow:0 0 0 8px var(--red),0 12px 40px #0008}
+.sign.t3{box-shadow:0 0 0 12px var(--red),0 0 60px 10px #f00a}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.speed{font-weight:900;font-size:52px;line-height:1;font-variant-numeric:tabular-nums}
+.speed span{font-size:18px;color:var(--dim);font-weight:600;margin-left:4px}
+.speed.t1{color:var(--amber)}
+.speed.t2,.speed.t3{color:var(--red)}
+.road{font-size:18px;font-weight:600;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.status{font-size:14px;color:var(--dim);display:flex;gap:8px;align-items:center}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--dim);flex:none}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--amber)}.dot.err{background:var(--red)}
+.controls{margin-top:auto;display:grid;gap:12px}
+button{font:inherit;font-weight:800;border:0;border-radius:16px;min-height:56px;font-size:19px;cursor:pointer;color:var(--ink);background:#1b1f26}
+button:disabled{opacity:.35}
+button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+#go{background:var(--amber);color:#111;min-height:68px;font-size:22px}
+#go.on{background:#2a2f38;color:var(--ink)}
+.opts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 16px;font-weight:600;font-size:16px;text-align:left}
+.toggle i{font-style:normal;font-weight:800;color:var(--dim)}
+.toggle[aria-pressed=true] i{color:var(--ok)}
+.ahead{display:none;align-items:center;gap:14px;background:#1b1f26;border-radius:16px;padding:10px 14px}
+.ahead.show{display:flex}
+.mini{background:#fff;color:#111;border-radius:8px;padding:3px;flex:none}
+.mini div{border:2px solid #111;border-radius:5px;text-align:center;width:58px;padding:2px 0 0;font-weight:800;font-size:9px;line-height:1.1}
+.mini b{display:block;font-size:28px;font-weight:900;line-height:1}
+.ahead p{margin:0;font-size:17px;font-weight:600}.ahead p span{color:var(--amber);font-weight:800}
+.wide{grid-column:1/-1}
+.note{font-size:13px;color:var(--dim);margin:0}
+.err-box{background:#2b1416;border:1px solid #5a2328;color:#ffd5d5;border-radius:12px;padding:12px 14px;font-size:15px;display:none}
+/* photo gallery inside the sign */
+.sign-in{position:relative;overflow:hidden}
+.gal{position:absolute;inset:0;display:none;background:#111;border-radius:8px;overflow:hidden}
+.sign.photos .gal{display:block}
+.gal img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.2s}
+.gal img.on{opacity:1}
+.gal .mini{position:absolute;top:8px;right:8px;box-shadow:0 4px 14px #0009}
+.msg{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;line-height:1}
+.msg.show{display:flex}
+.msg em{font-style:normal;font-weight:900;font-size:clamp(30px,10vw,52px);letter-spacing:.02em}
+.msg strong{font-weight:900;font-size:clamp(60px,24vw,120px);font-variant-numeric:tabular-nums}
+.msg.red{background:#c4161cdd;color:#fff}
+.msg.amber{background:#ffb627e6;color:#111}
+.msg.limit{background:#ffffffeb;color:#111}
+.msg span{font-weight:800;font-size:clamp(20px,6vw,30px);margin-top:8px;letter-spacing:.03em}
+.sign.msgon .gal{display:block}
+/* speeding tiers: 5–8 over, 9–12 over, 13+ over */
+.msg.t1{background:#ffb627f0;color:#111}
+.msg.t2{background:#d4141cf2;color:#fff;animation:throb 1s ease-in-out infinite}
+.msg.t3{color:#fff;animation:strobe 1s steps(1) infinite}
+@keyframes throb{50%{background:#8e0b10f2}}
+@keyframes strobe{0%{background:#ff0000;color:#fff}50%{background:#fff;color:#d00}}
+body.alarm{animation:bgflash 1s steps(1) infinite}
+@keyframes bgflash{0%{background:#6a0000}50%{background:var(--bg)}}
+@media (prefers-reduced-motion:reduce){.msg.t2,.msg.t3,body.alarm{animation:none}.msg.t3{background:#ff0000}}
+dialog{background:#14171c;color:var(--ink);border:0;border-radius:20px;padding:20px;width:min(480px,92vw)}
+dialog::backdrop{background:#000b}
+dialog h2{margin:0 0 6px;font-size:22px}
+dialog .controls{gap:10px;margin-top:14px}
+#gOpen{background:var(--amber);color:#111}
+@media (prefers-reduced-motion:reduce){.sign,.gal img{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <div class="sign unknown" id="sign"><div class="sign-in"><small>SPEED</small><small>LIMIT</small><b id="limit">--</b>
+    <div class="gal" aria-hidden="true"><img id="g0" alt=""><img id="g1" alt="">
+      <div class="mini"><div>SPEED LIMIT<b id="gLim">--</b></div></div>
+      <div class="msg" id="msg"><em id="msgH"></em><strong id="msgT"></strong><span id="msgS"></span></div>
+    </div></div></div>
+
+  <div class="row">
+    <div class="speed" id="speed">--<span>mph</span></div>
+    <div class="road" id="road">Not started</div>
+  </div>
+  <div class="status"><span class="dot" id="dot"></span><span id="status">Tap Start when the phone is mounted.</span></div>
+  <div class="ahead" id="ahead"><div class="mini"><div>SPEED LIMIT<b id="aLim">--</b></div></div><p>Changes <span id="aDist">soon</span></p></div>
+  <div class="err-box" id="err"></div>
+
+  <div class="controls">
+    <button id="go">Start</button>
+    <div class="opts">
+      <button class="toggle" id="tVoice" aria-pressed="true">Voice <i>On</i></button>
+      <button class="toggle" id="tGender" aria-pressed="false">Voice type <i>Female</i></button>
+      <button class="toggle" id="tWarn" aria-pressed="false">Speeding alert <i>Off</i></button>
+      <button class="toggle" id="tLead" aria-pressed="true">Heads-up <i>20 s</i></button>
+      <button class="toggle" id="tPhotos" aria-pressed="true">Photos <i>On</i></button>
+      <button class="toggle" id="gallery">Gallery <i>0</i></button>
+      <button id="test" class="wide">Test voice</button>
+      <button id="demo" class="wide">Demo drive (test photos &amp; warnings)</button>
+    </div>
+    <p class="note">Limits come from OpenStreetMap and can be missing or wrong. Posted signs always win. Heads-up warnings assume you keep going straight on the same road. Keep this screen open while driving.</p>
+  </div>
+</main>
+<dialog id="dlg">
+  <h2>Photo gallery</h2>
+  <p class="note" id="gCount">No photos yet.</p>
+  <div class="controls">
+    <button id="gGoogle">Choose from Google Photos</button>
+    <button id="gOpen" hidden>Open Google Photos</button>
+    <p class="note" id="gState"></p>
+    <button id="gDevice">Add from iPhone Photos</button>
+    <input type="file" id="gFile" accept="image/*" multiple hidden>
+    <button id="gClear">Remove all photos</button>
+    <button id="gClose">Done</button>
+  </div>
+</dialog>
+<script>
+{
+const $ = id => document.getElementById(id);
+const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const MAX_ROAD_DIST = 35, FETCH_TIMEOUT = 20000;
+// Two query modes: around town every street within 2.5 km; at highway speed only major roads but over a wider area,
+// so the download is small, finishes fast and lasts several minutes at 70 mph instead of ~40 s.
+const MODES = {
+  town:    { radius: 2500, refetch: 1200, roads: 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link' },
+  highway: { radius: 6000, refetch: 3500, roads: 'motorway|trunk|primary|secondary|motorway_link|trunk_link|primary_link|secondary_link' }
+};
+let mode = 'town', loadedMode = null;
+let carry = null;                                                    // last known limit on this road, for segments OSM left untagged
+
+const store = (() => { try { return JSON.parse(localStorage.getItem('slp') || '{}'); } catch { return {}; } })();
+const LEADS = [{ t: 'Off' }, { t: '10 s', s: 10 }, { t: '20 s', s: 20 }, { t: '30 s', s: 30 }, { t: '500 ft', m: 152 }, { t: '1000 ft', m: 305 }, { t: '¼ mi', m: 402 }, { t: '½ mi', m: 805 }];
+const LOOKAHEAD = 1300;
+const opt = { voice: store.voice ?? true, warn: store.warn ?? false, lead: store.lead ?? 2, gender: store.gender === 'male' ? 'male' : 'female', photos: store.photos ?? true };
+const save = () => { try { localStorage.setItem('slp', JSON.stringify(opt)); } catch {} };
+
+let changeUntil = 0;
+let watchId = null, wakeLock = null, ways = [], center = null, fetching = false;
+let nodes = new Map(), warnedAhead = null;
+let last = null, heading = null, curWay = null, announced = null, pending = null, pendingCount = 0, lastWarn = 0;
+let tier = 0, tierCand = 0, tierCount = 0;                           // speeding tier: 0 ok, 1 = 5–8 over, 2 = 9–12 over, 3 = 13+ over
+const TIER_REPEAT = [0, 30000, 15000, 20000];                        // how often each tier repeats its alert (ms); 13+ has ~6 s of siren first
+let notSlowId = null;
+
+/* ---------- geometry ---------- */
+const toXY = (lat, lon, o) => [(lon - o[1]) * Math.cos(o[0] * Math.PI / 180) * 111320, (lat - o[0]) * 110540];
+const meters = (a, b) => { const [x, y] = toXY(b[0], b[1], a); return Math.hypot(x, y); };
+const bearing = (a, b) => { const [x, y] = toXY(b[0], b[1], a); return (Math.atan2(x, y) * 180 / Math.PI + 360) % 360; };
+function segDist(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+  let t = L ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+
+const key = p => p[0].toFixed(7) + ',' + p[1].toFixed(7);
+
+/* ---------- speed-limit tags ---------- */
+function parseMph(v) {
+  if (!v) return null;
+  const m = String(v).trim().toLowerCase().match(/^(\d+(?:\.\d+)?)\s*(mph|knots|km\/h|kmh|kph)?/);
+  if (!m) return null;
+  const n = +m[1], u = m[2];
+  if (u === 'mph') return Math.round(n);
+  if (u === 'knots') return Math.round(n * 1.15078);
+  return Math.round(n / 1.609344 / 5) * 5;           // km/h (OSM default) -> nearest 5 mph
+}
+function limitFor(w, forward) {
+  const t = w.tags;
+  const dir = forward ? t['maxspeed:forward'] : t['maxspeed:backward'];
+  return parseMph(dir) ?? parseMph(t.maxspeed);
+}
+
+/* ---------- OpenStreetMap data ---------- */
+async function loadRoads(lat, lon) {
+  fetching = true; if (!ways.length) setStatus('warn', 'Loading road data…');
+  const M = MODES[mode], want = mode;
+  const q = `[out:json][timeout:25];way(around:${M.radius},${lat.toFixed(5)},${lon.toFixed(5)})[highway~"^(${M.roads})$"];out tags geom;`;
+  for (const url of OVERPASS) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT);   // a hung server must not block all future loads
+    try {
+      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      clearTimeout(timer);
+      loadedMode = want;
+      ways = j.elements.filter(e => e.geometry && e.geometry.length > 1).map(e => ({
+        id: e.id, tags: e.tags || {}, pts: e.geometry.map(g => [g.lat, g.lon]),
+        oneway: ['yes', '1', 'true'].includes((e.tags || {}).oneway)
+      }));
+      nodes = new Map();
+      for (const w of ways) w.pts.forEach((p, idx) => { const k = key(p); (nodes.get(k) || nodes.set(k, []).get(k)).push({ w, idx }); });
+      center = [lat, lon]; fetching = false;
+      setStatus('ok', `GPS on · ${ways.length} roads loaded`);
+      return;
+    } catch (e) { clearTimeout(timer); /* try next server */ }
+  }
+  fetching = false; setStatus('err', 'Could not reach map data. Retrying soon…');
+  setTimeout(() => { center = null; }, 8000);
+}
+
+/* ---------- pick the road you are on ---------- */
+function matchRoad(pos) {
+  let best = null;
+  for (const w of ways) {
+    for (let i = 1; i < w.pts.length; i++) {
+      const a = toXY(w.pts[i - 1][0], w.pts[i - 1][1], pos), b = toXY(w.pts[i][0], w.pts[i][1], pos);
+      const d = segDist([0, 0], a, b);
+      if (d > MAX_ROAD_DIST + 40) continue;
+      let score = d, forward = true;
+      if (heading != null) {
+        const sb = bearing(w.pts[i - 1], w.pts[i]);
+        const diff = Math.abs(((heading - sb) % 360 + 540) % 360 - 180); // 0 = same direction
+        forward = diff < 90;
+        const align = Math.min(diff, 180 - diff);
+        score += align * 0.35 + (align > 35 ? 40 : 0);
+        if (w.oneway && !forward) score += 30;
+      }
+      if (d <= MAX_ROAD_DIST && (!best || score < best.score)) best = { w, score, forward, d, i };
+    }
+  }
+  if (best && curWay && best.w.id !== curWay.w.id) {               // stickiness: don't flip-flop at intersections
+    const keep = ways.find(w => w.id === curWay.w.id);
+    if (keep) {
+      const s = scoreOf(keep, pos);
+      if (s && s.score < best.score + 10) best = s;
+    }
+  }
+  return best;
+}
+function scoreOf(w, pos) {
+  let best = null;
+  for (let i = 1; i < w.pts.length; i++) {
+    const a = toXY(w.pts[i - 1][0], w.pts[i - 1][1], pos), b = toXY(w.pts[i][0], w.pts[i][1], pos);
+    const d = segDist([0, 0], a, b);
+    if (d > MAX_ROAD_DIST) continue;
+    let score = d, forward = true;
+    if (heading != null) {
+      const diff = Math.abs(((heading - bearing(w.pts[i - 1], w.pts[i])) % 360 + 540) % 360 - 180);
+      forward = diff < 90;
+      score += Math.min(diff, 180 - diff) * 0.35;
+    }
+    if (!best || score < best.score) best = { w, score, forward, d, i };
+  }
+  return best;
+}
+
+/* ---------- look ahead along the road for the next limit change ---------- */
+const angDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+function lookAhead(m, pos) {
+  const L = limitFor(m.w, m.forward);
+  let w = m.w, fwd = m.forward, idx = fwd ? m.i : m.i - 1;
+  let dist = meters(pos, w.pts[idx]), prev = w.pts[fwd ? m.i - 1 : m.i];
+  const seen = new Set([w.id]);
+  for (let hop = 0; hop < 20 && dist < LOOKAHEAD; hop++) {
+    const step = fwd ? 1 : -1;
+    while (idx + step >= 0 && idx + step < w.pts.length && dist < LOOKAHEAD) {
+      prev = w.pts[idx]; idx += step; dist += meters(prev, w.pts[idx]);
+    }
+    if (dist >= LOOKAHEAD) return null;
+    const end = w.pts[idx], arrive = bearing(prev, end);
+    let next = null;
+    for (const c of nodes.get(key(end)) || []) {
+      if (seen.has(c.w.id)) continue;
+      for (const f of [true, false]) {
+        const j = c.idx + (f ? 1 : -1);
+        if (j < 0 || j >= c.w.pts.length || (c.w.oneway && !f)) continue;
+        let a = angDiff(arrive, bearing(c.w.pts[c.idx], c.w.pts[j]));
+        const same = (c.w.tags.name && c.w.tags.name === w.tags.name) || (c.w.tags.ref && c.w.tags.ref === w.tags.ref);
+        if (same) a -= 15;
+        if (a < 50 && (!next || a < next.a)) next = { w: c.w, idx: c.idx, f, a };
+      }
+    }
+    if (!next) return null;
+    w = next.w; fwd = next.f; idx = next.idx; seen.add(w.id);
+    const nl = limitFor(w, fwd);
+    if (nl != null && nl !== L) return { limit: nl, dist, id: w.id + ':' + nl };
+  }
+  return null;
+}
+function spokenDist(m) {
+  const mi = m / 1609.344;
+  if (mi < 0.15) return `${Math.max(100, Math.round(m * 3.28084 / 100) * 100)} feet`;
+  const q = Math.round(mi * 4) / 4;
+  return q === 0.25 ? 'a quarter mile' : q === 0.5 ? 'half a mile' : q === 0.75 ? 'three quarters of a mile' : `${q} miles`;
+}
+const shownDist = m => m < 241 ? `in ${Math.round(m * 3.28084 / 50) * 50} ft` : `in ${(m / 1609.344).toFixed(1)} mi`;
+
+/* ---------- voice ---------- */
+// Browsers don't report a voice's gender, so match on the known voice names for iPhone, Android, Windows, Mac and Chrome.
+const MALE_RE = /\b(male|man|alex|aaron|arthur|daniel|fred|gordon|oliver|rishi|tom|evan|nathan|reed|rocko|grandpa|eddy|ralph|albert|junior|david|mark|guy|ryan|george|james|christopher|eric|roger|steffan|brian|davis|tony|jason)\b|en-[a-z]{2}-x-(iol|iom|tpd|rjs|gbd|gbb|aud)/i;
+const FEMALE_RE = /\b(female|woman|samantha|ava|allison|susan|victoria|karen|moira|tessa|serena|kate|martha|catherine|fiona|veena|nicky|zoe|joelle|flo|sandy|shelley|grandma|kathy|zira|aria|jenny|hazel|susan|heera|libby|sonia|michelle|emma|ana|sara|nancy|jane|google us english)\b|en-[a-z]{2}-x-(sfg|tpf|tpc|iog|iob|ioc|gba|gbc|gbg|aua|auc)/i;
+// Apple's novelty/robot voices often stay silent or sound wrong, so never pick them
+const NOVELTY_RE = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|ralph|kathy|fred|deranged|hysterical|pipe organ)\b/i;
+let voice = null, voiceFallback = false, voiceBroken = false;
+function pickVoice() {
+  voiceBroken = false;
+  try {
+    const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.replace('_', '-').toLowerCase().startsWith('en') && !NOVELTY_RE.test(v.name))
+      .sort((a, b) => /enhanced|premium/i.test(b.name + b.voiceURI) - /enhanced|premium/i.test(a.name + a.voiceURI));
+    const want = opt.gender === 'male' ? MALE_RE : FEMALE_RE, avoid = opt.gender === 'male' ? FEMALE_RE : MALE_RE;
+    const fits = v => want.test(v.name + ' ' + v.voiceURI) && !(opt.gender === 'male' && /female/i.test(v.name));
+    const us = v => /en-us/i.test(v.lang.replace('_', '-'));
+    const match = vs.find(v => fits(v) && us(v) && v.localService) || vs.find(v => fits(v) && us(v)) || vs.find(fits);
+    voiceFallback = !match;
+    // no matching voice on this device: use a neutral one and shift its pitch instead
+    voice = match || vs.find(v => us(v) && v.localService && !avoid.test(v.name)) || vs.find(v => us(v) && v.localService) || vs[0] || null;
+  } catch {}
+}
+if ('speechSynthesis' in window) { pickVoice(); try { speechSynthesis.onvoiceschanged = pickVoice; } catch {} }
+function say(text, test) {
+  if (!opt.voice && !test) return;
+  if (!('speechSynthesis' in window)) { if (test) showErr('This browser can’t speak. Open the page in Safari (not inside another app’s preview).'); return; }
+  const shift = opt.gender === 'male' ? 0.7 : 1.2;
+  // useChosen=false falls back to the phone's default voice, pitched toward the chosen type
+  const make = useChosen => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1; u.volume = 1; u.lang = 'en-US';
+    u.pitch = shift;
+    if (useChosen && voice) try { u.voice = voice; u.lang = voice.lang; u.pitch = voiceFallback ? shift : 1; } catch { voiceBroken = true; }
+    return u;
+  };
+  const tried = useChosen => `Voice tried: ${useChosen && voice ? voice.name : 'iPhone default'} (${speechSynthesis.getVoices().length} voices on this phone).`;
+  const run = useChosen => {
+    const u = make(useChosen); let started = false;
+    window.__utt = u;                                                  // Safari can drop an utterance that isn't referenced anywhere
+    u.onstart = () => { started = true; if (test) showErr(''); };
+    u.onerror = e => {
+      if (started || e.error === 'interrupted' || e.error === 'canceled') return;
+      if (useChosen && voice) { voiceBroken = true; return run(false); }
+      if (test) showErr(`Voice error: ${e.error || 'unknown'}. ${tried(false)}`);
+    };
+    setTimeout(() => {
+      if (started) return;
+      if (useChosen && voice) { voiceBroken = true; speechSynthesis.cancel(); return setTimeout(() => run(false), 150); }
+      if (test) showErr(`No sound. Check the volume buttons, and that sound isn't going to a Bluetooth speaker or car. ${tried(false)}`);
+    }, 2500);
+    speechSynthesis.speak(u);
+  };
+  try {
+    speechSynthesis.resume();
+    const chosen = !!voice && !voiceBroken;
+    // speak right inside the tap (iPhone ignores speech started later); if something is talking, cancel it and wait a beat
+    if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(() => run(chosen), 150); }
+    else run(chosen);
+  } catch (e) { if (test) showErr('Voice failed: ' + e.message); }
+}
+
+/* ---------- GPS updates ---------- */
+function onFix(p) {
+  const pos = [p.coords.latitude, p.coords.longitude];
+  const mph = p.coords.speed != null && p.coords.speed >= 0 ? p.coords.speed * 2.23694 : null;
+  if (p.coords.heading != null && !isNaN(p.coords.heading) && (p.coords.speed ?? 0) > 2) heading = p.coords.heading;
+  else if (last && meters(last, pos) > 8) heading = bearing(last, pos);
+  if (!last || meters(last, pos) > 8) last = pos;
+
+  $('speed').innerHTML = (mph == null ? '--' : Math.round(mph)) + '<span>mph</span>';
+  if (mph != null) { if (mph > 50) mode = 'highway'; else if (mph < 30) mode = 'town'; }   // gap between 30 and 50 stops flip-flopping
+  const needLoad = !demoTimer && (!center || meters(center, pos) > MODES[loadedMode || mode].refetch || loadedMode !== mode);
+  if (!fetching && needLoad) loadRoads(pos[0], pos[1]);
+  if (!ways.length) return;
+  if (!fetching) setStatus(p.coords.accuracy > 40 ? 'warn' : 'ok', `GPS ±${Math.round(p.coords.accuracy)} m · ${ways.length} roads loaded`);
+
+  const m = matchRoad(pos);
+  curWay = m;
+  let limit = m ? limitFor(m.w, m.forward) : null;
+  // OSM splits an interstate into many short pieces (bridges, lane changes) and some pieces have no limit tagged.
+  // Keep the last limit while you stay on the same route (same ref like "I 84", or same name).
+  if (m) {
+    const ref = m.w.tags.ref || null, name = m.w.tags.name || null;
+    const sameRoad = carry && ((ref && ref === carry.ref) || (name && name === carry.name));
+    if (limit != null) carry = { ref, name, limit };
+    else if (sameRoad) limit = carry.limit;
+    else carry = null;
+  }
+  $('road').textContent = m ? (m.w.tags.name || m.w.tags.ref || 'Unnamed road') : 'No road matched';
+
+  // require two fixes in a row before announcing a change
+  if (limit === pending) pendingCount++; else { pending = limit; pendingCount = 1; }
+  if (pendingCount >= 2 && limit !== announced) {
+    announced = limit; changeUntil = Date.now() + 6000;
+    showLimit(limit);
+    if (limit != null) say(`Speed limit ${limit}`);
+  }
+
+  // heads-up before a change
+  const ah = m && announced != null ? lookAhead(m, pos) : null;
+  const lead = LEADS[opt.lead];
+  $('ahead').classList.toggle('show', !!ah);
+  if (ah) {
+    $('aLim').textContent = ah.limit; $('aDist').textContent = shownDist(ah.dist);
+    const trig = lead.m ?? (lead.s ? Math.max(100, (mph ?? 0) * 0.44704 * lead.s) : -1);
+    if (ah.dist <= trig && warnedAhead !== ah.id) {
+      warnedAhead = ah.id;
+      say(`Heads up. Speed limit ${ah.limit < announced ? 'drops' : 'rises'} to ${ah.limit} in ${spokenDist(ah.dist)}`);
+    }
+  }
+
+  // speeding tiers; a tier must hold for two fixes in a row so one GPS glitch can't set off the alarm
+  const by = announced != null && mph != null ? Math.round(mph) - announced : 0;
+  const raw = by >= 13 ? 3 : by >= 9 ? 2 : by >= 5 ? 1 : 0;
+  if (raw === tierCand) tierCount++; else { tierCand = raw; tierCount = 1; }
+  const prevTier = tier;
+  if (tierCount >= 2) tier = tierCand;
+  for (const k of [1, 2, 3]) { $('speed').classList.toggle('t' + k, tier === k); $('sign').classList.toggle('t' + k, opt.warn && tier === k); }
+  document.body.classList.toggle('alarm', opt.warn && tier === 3);
+  if (opt.warn && tier > 0 && (tier > prevTier || Date.now() - lastWarn > TIER_REPEAT[tier])) { lastWarn = Date.now(); speedAlert(tier, by); }
+
+  // limit drops ahead and you're still well above it ~8 seconds before the change
+  const notSlowing = opt.warn && ah && ah.limit < announced && mph != null && mph > ah.limit + 5 && ah.dist <= Math.max(120, mph * 0.44704 * 8);
+  if (notSlowing && notSlowId !== ah.id) {
+    notSlowId = ah.id;
+    setTimeout(() => say('Hey, what the hell?... Speed limit drops ahead, and you aren’t slowing down!'), tones([[0, 0.15, 1000, 1000], [0.22, 0.15, 1000, 1000]], 'triangle', 0.8) + 100);
+  }
+
+  // photos fill the sign once a limit is known; warnings sit on top of them
+  setGallery(opt.photos && photoKeys.length > 0 && announced != null && mph != null);
+  $('gLim').textContent = announced ?? '--';
+  if (opt.warn && tier === 3) showMsg('t3', 'DANGER', announced, `SLOW DOWN · ${by} MPH OVER`);
+  else if (opt.warn && tier === 2) showMsg('t2', 'SLOW DOWN NOW', announced, `${by} MPH OVER`);
+  else if (opt.warn && tier === 1) showMsg('t1', 'SLOW DOWN', announced, `${by} MPH OVER`);
+  else if (Date.now() < changeUntil) showMsg('limit', 'SPEED LIMIT', announced);
+  else if (notSlowing) showMsg('t2', 'SLOW DOWN', ah.limit, `LIMIT DROPS ${shownDist(ah.dist).toUpperCase()}`);
+  else if (ah && warnedAhead === ah.id) showMsg('amber', `${ah.limit < announced ? 'DROPS' : 'RISES'} TO ${ah.limit}`, shownDist(ah.dist).replace('in ', ''));
+  else showMsg(null);
+}
+function showLimit(v) {
+  $('limit').textContent = v == null ? '--' : v;
+  $('sign').classList.toggle('unknown', v == null);
+  $('sign').classList.add('pulse'); setTimeout(() => $('sign').classList.remove('pulse'), 300);
+}
+function onGpsError(e) {
+  const msg = e.code === 1 ? 'Location permission denied. In Settings › Privacy › Location Services › Safari Websites, choose “While Using”, then reload.' : 'Waiting for GPS signal…';
+  if (e.code === 1) { showErr(msg); stop(); } else setStatus('warn', msg);
+}
+
+/* ---------- start / stop ---------- */
+async function start() {
+  if (!('geolocation' in navigator)) return showErr('This browser has no GPS access.');
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') return showErr('Location only works when this page is opened from an https:// address.');
+  showErr('');
+  say('Speed limit alerts on');                                       // unlocks audio on iOS (needs a tap)
+  unlockAudio();
+  watchId = navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  await keepAwake();
+  $('go').textContent = 'Stop'; $('go').classList.add('on');
+  setStatus('warn', 'Getting GPS fix…'); $('road').textContent = 'Locating…';
+}
+function stop() {
+  if (watchId != null) navigator.geolocation.clearWatch(watchId);
+  watchId = null; announced = null; warnedAhead = null; $('ahead').classList.remove('show'); pending = null; curWay = null; carry = null;
+  try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
+  $('go').textContent = 'Start'; $('go').classList.remove('on');
+  setGallery(false); showMsg(null); tier = tierCand = tierCount = 0; document.body.classList.remove('alarm');
+  for (const k of [1, 2, 3]) { $('speed').classList.remove('t' + k); $('sign').classList.remove('t' + k); }
+  showLimit(null); $('road').textContent = 'Stopped'; setStatus('', 'Tap Start when the phone is mounted.');
+}
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && watchId != null) keepAwake(); });
+
+function setStatus(kind, text) { $('dot').className = 'dot ' + kind; $('status').textContent = text; }
+function showErr(t) { $('err').textContent = t; $('err').style.display = t ? 'block' : 'none'; }
+
+/* ---------- controls ---------- */
+function paint() {
+  $('tVoice').setAttribute('aria-pressed', opt.voice); $('tVoice').querySelector('i').textContent = opt.voice ? 'On' : 'Off';
+  $('tWarn').setAttribute('aria-pressed', opt.warn); $('tWarn').querySelector('i').textContent = opt.warn ? 'On' : 'Off';
+  $('tLead').setAttribute('aria-pressed', opt.lead > 0); $('tLead').querySelector('i').textContent = LEADS[opt.lead].t;
+  $('tGender').querySelector('i').textContent = opt.gender === 'male' ? 'Male' : 'Female';
+  $('tPhotos').setAttribute('aria-pressed', opt.photos); $('tPhotos').querySelector('i').textContent = opt.photos ? 'On' : 'Off';
+  $('gallery').querySelector('i').textContent = photoKeys.length;
+  $('gCount').textContent = photoKeys.length ? `${photoKeys.length} photo${photoKeys.length > 1 ? 's' : ''} saved on this phone. They show inside the sign while you drive.` : 'No photos yet.';
+}
+$('tPhotos').addEventListener('click', () => { opt.photos = !opt.photos; save(); paint(); if (!opt.photos) setGallery(false); });
+$('go').addEventListener('click', () => watchId == null ? start() : stop());
+$('tVoice').addEventListener('click', () => { opt.voice = !opt.voice; save(); paint(); });
+$('tWarn').addEventListener('click', () => { opt.warn = !opt.warn; save(); paint(); });
+$('tLead').addEventListener('click', () => { opt.lead = (opt.lead + 1) % LEADS.length; save(); paint(); });
+$('tGender').addEventListener('click', () => {
+  opt.gender = opt.gender === 'male' ? 'female' : 'male'; save(); paint(); pickVoice();
+  say('Speed limit 45. Voice is working.', true);                     // preview the new voice right away
+});
+$('test').addEventListener('click', () => say('Speed limit 45. Voice is working.', true));
+
+/* ---------- demo drive: a pretend 1½-minute drive on a made-up road, no GPS or internet needed ---------- */
+let demoTimer = null, demoWarn = false;
+const DEMO_O = [40, -75], demoPt = y => [DEMO_O[0] + y / 110540, DEMO_O[1]];   // y = metres north of origin
+function demoLine(a, b) { const r = []; for (let y = a; y <= b; y += 100) r.push(demoPt(y)); return r; }
+function startDemo() {
+  if (watchId != null) return showErr('Tap Stop first, then run the demo.');
+  if (!photoKeys.length) showErr('No photos in the gallery yet, so the sign will show numbers only. Add some under Gallery.'); else showErr('');
+  demoWarn = opt.warn; opt.warn = true;                               // so the red speeding warning shows; restored afterwards
+  ways = [
+    { id: -1, tags: { highway: 'primary', name: 'Demo Road', maxspeed: '35 mph' }, pts: demoLine(-1000, 0), oneway: false },
+    { id: -2, tags: { highway: 'primary', name: 'Demo Road', maxspeed: '45 mph' }, pts: demoLine(0, 2000), oneway: false },
+    { id: -3, tags: { highway: 'primary', name: 'Demo Road', maxspeed: '30 mph' }, pts: demoLine(2000, 3000), oneway: false }
+  ];
+  notSlowId = null; carry = null;
+  nodes = new Map();
+  for (const w of ways) w.pts.forEach((p, idx) => { const k = key(p); (nodes.get(k) || nodes.set(k, []).get(k)).push({ w, idx }); });
+  center = demoPt(500); fetching = false;
+  announced = null; pending = null; warnedAhead = null; curWay = null; last = null; heading = 0; lastWarn = 0;
+  $('demo').textContent = 'Stop demo'; $('go').disabled = true;
+  say('Demo drive starting'); unlockAudio();
+  tier = tierCand = tierCount = 0;
+  let y = -400, t = 0;
+  demoTimer = setInterval(() => {
+    // 35 zone → 45 zone → 6 over → 10 over → 15 over → back to 45, limit drops to 30 ahead but you don't slow → 15 over
+    const mph = t < 27 ? 35 : t < 42 ? 45 : t < 54 ? 51 : t < 66 ? 55 : t < 84 ? 60 : 45, mps = mph * 0.44704;
+    y += mps; t++;
+    if (y > 2420) return endDemo();
+    const p = demoPt(y);
+    center = p;                                                       // keep the app from fetching real map data
+    onFix({ coords: { latitude: p[0], longitude: p[1], accuracy: 5, speed: mps, heading: 0 } });
+  }, 1000);
+}
+function endDemo() {
+  clearInterval(demoTimer); demoTimer = null;
+  opt.warn = demoWarn; ways = []; nodes = new Map(); center = null;
+  stop();
+  $('demo').textContent = 'Demo drive (test photos & warnings)'; $('go').disabled = false;
+}
+$('demo').addEventListener('click', () => demoTimer ? endDemo() : startDemo());
+
+/* ---------- photo gallery ---------- */
+// One-time setup: paste the OAuth Client ID from Google Cloud Console (APIs & Services › Credentials) here.
+const GOOGLE_CLIENT_ID = '578306348420-dv29jht268fv5kcrgukbpk93ri3pfcl7.apps.googleusercontent.com';
+const PICKER = 'https://photospicker.googleapis.com/v1', SLIDE_MS = 10000, MAX_SIDE = 1600;
+let photoKeys = [], slideIdx = 0, slideTimer = null, front = 0, slideUrls = [null, null];
+
+let dbp = null;
+const db = () => dbp ||= new Promise((res, rej) => {
+  const r = indexedDB.open('slp-photos', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('p', { autoIncrement: true });
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+async function tx(mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction('p', mode), req = fn(t.objectStore('p'));
+    t.oncomplete = () => res(req ? req.result : undefined); t.onerror = () => rej(t.error);
+  });
+}
+async function refreshKeys() { try { photoKeys = await tx('readonly', s => s.getAllKeys()); } catch { photoKeys = []; } paint(); }
+
+// shrink to MAX_SIDE so hundreds of photos fit in the phone's browser storage
+function shrink(blob) {
+  return new Promise(res => {
+    const url = URL.createObjectURL(blob), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => res(b || blob), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); res(null); };
+    img.src = url;
+  });
+}
+async function addBlob(blob) { const s = await shrink(blob); if (s) await tx('readwrite', st => st.add(s)); }
+
+async function nextSlide() {
+  if (!photoKeys.length) return;
+  slideIdx = (slideIdx + 1) % photoKeys.length;
+  const blob = await tx('readonly', s => s.get(photoKeys[slideIdx])).catch(() => null);
+  if (!blob) return;
+  const back = 1 - front, im = $('g' + back);
+  if (slideUrls[back]) URL.revokeObjectURL(slideUrls[back]);
+  im.src = slideUrls[back] = URL.createObjectURL(blob);
+  try { await im.decode(); } catch {}
+  im.classList.add('on'); $('g' + front).classList.remove('on'); front = back;
+}
+function setGallery(on) {
+  const sign = $('sign');
+  if (on === sign.classList.contains('photos')) return;
+  sign.classList.toggle('photos', on);
+  clearInterval(slideTimer); slideTimer = null;
+  if (on) { slideIdx = Math.floor(Math.random() * photoKeys.length); nextSlide(); slideTimer = setInterval(nextSlide, SLIDE_MS); }
+}
+function showMsg(kind, head, text, sub) {
+  const el = $('msg'), sign = $('sign');
+  el.className = 'msg' + (kind ? ' show ' + kind : '');
+  // speeding warnings cover the sign even with no photos; the others only sit on top of photos
+  sign.classList.toggle('msgon', !!kind && /^t\d/.test(kind));
+  if (kind) { $('msgH').textContent = head; $('msgT').textContent = text ?? '--'; $('msgS').textContent = sub || ''; }
+}
+
+/* ---------- alarm sounds (Web Audio; unlocked by the Start / Demo tap) ---------- */
+let actx = null;
+function unlockAudio() {
+  try {
+    actx ||= new (window.AudioContext || window.webkitAudioContext)();
+    actx.resume();
+    const s = actx.createBufferSource(); s.buffer = actx.createBuffer(1, 1, 22050); s.connect(actx.destination); s.start(0);
+  } catch {}
+}
+// tones: [startSec, durSec, fromHz, toHz]
+function tones(list, type = 'sine', vol = 0.6) {
+  if (!actx) return 0;
+  try {
+    actx.resume();
+    const t0 = actx.currentTime + 0.05;
+    for (const [s, d, f1, f2] of list) {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = type; o.frequency.setValueAtTime(f1, t0 + s); o.frequency.linearRampToValueAtTime(f2, t0 + s + d);
+      g.gain.setValueAtTime(0, t0 + s); g.gain.linearRampToValueAtTime(vol, t0 + s + 0.02); g.gain.setValueAtTime(vol, t0 + s + d - 0.03); g.gain.linearRampToValueAtTime(0, t0 + s + d);
+      o.connect(g).connect(actx.destination); o.start(t0 + s); o.stop(t0 + s + d + 0.05);
+    }
+    return Math.max(...list.map(([s, d]) => s + d)) * 1000;
+  } catch { return 0; }
+}
+// air-raid style wail: slow rise, hold, fall; two slightly detuned harsh oscillators for that siren growl
+function siren(count) {
+  if (!actx) return 0;
+  try {
+    actx.resume();
+    const t0 = actx.currentTime + 0.05, W = 2.0;                      // each wail lasts 2 s
+    const g = actx.createGain(); g.connect(actx.destination);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(1, t0 + 0.15);
+    g.gain.setValueAtTime(1, t0 + count * W - 0.2); g.gain.linearRampToValueAtTime(0, t0 + count * W);
+    for (const [type, detune] of [['sawtooth', 0], ['square', 12]]) {
+      const o = actx.createOscillator(); o.type = type; o.detune.value = detune;
+      for (let i = 0; i < count; i++) {
+        const s = t0 + i * W;
+        o.frequency.setValueAtTime(380, s);
+        o.frequency.exponentialRampToValueAtTime(1150, s + 1.0);       // wind up
+        o.frequency.setValueAtTime(1150, s + 1.3);                     // hold
+        o.frequency.exponentialRampToValueAtTime(420, s + W);          // wind down
+      }
+      o.connect(g); o.start(t0); o.stop(t0 + count * W + 0.05);
+    }
+    return count * W * 1000;
+  } catch { return 0; }
+}
+function speedAlert(level, by) {
+  let ms = 0;
+  if (level === 1) ms = tones([[0, 0.18, 880, 880]]);                                            // one soft chime
+  if (level === 2) ms = tones([[0, 0.15, 1000, 1000], [0.22, 0.15, 1000, 1000], [0.44, 0.15, 1000, 1000]], 'triangle', 0.8);
+  if (level === 3) ms = siren(3);                                                                 // three air-raid wails, then "Danger!"
+  const words = level === 3 ? `Danger! Slow down now! You are ${by} miles per hour over the limit.`
+    : level === 2 ? `Slow down now. You are ${by} over the limit of ${announced}.`
+    : `Slow down. Limit is ${announced}.`;
+  setTimeout(() => say(words), ms + 100);
+}
+
+/* add from the iPhone photo library */
+$('gDevice').addEventListener('click', () => $('gFile').click());
+$('gFile').addEventListener('change', async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  for (let i = 0; i < files.length; i++) { gState(`Saving ${i + 1} of ${files.length}…`); await addBlob(files[i]); }
+  gState(files.length ? `Added ${files.length} photo${files.length > 1 ? 's' : ''}.` : ''); refreshKeys();
+});
+$('gClear').addEventListener('click', async () => {
+  if (!photoKeys.length || !confirm('Remove all photos from this app? (Nothing is deleted from Google Photos or your iPhone.)')) return;
+  await tx('readwrite', s => s.clear()); setGallery(false); gState('All photos removed.'); refreshKeys();
+});
+const gState = t => { $('gState').textContent = t; };
+
+/* add from Google Photos via Google's Photos Picker: you pick inside the Google Photos app, then come back */
+let tokenClient = null, pick = JSON.parse(localStorage.getItem('slp-pick') || 'null'), polling = false;
+const savePick = () => pick ? localStorage.setItem('slp-pick', JSON.stringify(pick)) : localStorage.removeItem('slp-pick');
+function loadGoogle() {
+  if (!GOOGLE_CLIENT_ID || tokenClient) return;
+  const s = document.createElement('script');
+  s.src = 'https://accounts.google.com/gsi/client';
+  s.onload = () => {
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly',
+      callback: r => r.error ? gState('Google sign-in was cancelled.') : newSession(r.access_token, Date.now() + (r.expires_in - 60) * 1000)
+    });
+  };
+  s.onerror = () => gState('Could not reach Google. Check your connection.');
+  document.head.appendChild(s);
+}
+const gapi = (path, opts = {}) => fetch(PICKER + path, { ...opts, headers: { Authorization: 'Bearer ' + pick.token, 'Content-Type': 'application/json' } })
+  .then(r => { if (!r.ok) throw new Error('Google Photos error ' + r.status); return r.status === 204 ? null : r.json(); });
+
+$('gGoogle').addEventListener('click', () => {
+  if (!GOOGLE_CLIENT_ID) return gState('Google Photos isn’t connected yet: the app still needs its one-time Google Client ID. Until then, use “Add from iPhone Photos”.');
+  if (!tokenClient) return gState('Still loading Google sign-in… tap again in a moment.');
+  tokenClient.requestAccessToken();                                   // must run directly inside the tap
+});
+async function newSession(token, exp) {
+  try {
+    pick = { token, exp };
+    const s = await gapi('/sessions', { method: 'POST', body: JSON.stringify({ pickingConfig: { maxItemCount: '300' } }) });
+    Object.assign(pick, { id: s.id, uri: s.pickerUri, every: parseFloat(s.pollingConfig?.pollInterval) || 5 });
+    savePick();
+    $('gOpen').hidden = false;
+    gState('Tap “Open Google Photos”. Open an album, select the photos you want, tap Done, then come back to this page.');
+  } catch (e) { pick = null; savePick(); gState(e.message); }
+}
+$('gOpen').addEventListener('click', () => { window.open(pick.uri + '/autoclose', '_blank'); poll(); });
+
+async function poll() {
+  if (polling || !pick?.id) return;
+  if (Date.now() > pick.exp) { pick = null; savePick(); $('gOpen').hidden = true; return gState('That Google session expired. Tap “Choose from Google Photos” again.'); }
+  polling = true;
+  try {
+    const s = await gapi('/sessions/' + pick.id);
+    if (s.mediaItemsSet) { polling = false; return importPicked(); }
+    gState('Waiting for you to finish picking in Google Photos…');
+  } catch (e) { gState(e.message); }
+  polling = false;
+  setTimeout(poll, pick.every * 1000);
+}
+async function importPicked() {
+  $('gOpen').hidden = true;
+  try {
+    let items = [], pageToken = '';
+    do {
+      const r = await gapi(`/mediaItems?sessionId=${pick.id}&pageSize=100${pageToken ? '&pageToken=' + pageToken : ''}`);
+      items.push(...(r.mediaItems || []).filter(m => m.type !== 'VIDEO')); pageToken = r.nextPageToken;
+    } while (pageToken);
+    let ok = 0;
+    for (let i = 0; i < items.length; i++) {
+      gState(`Copying ${i + 1} of ${items.length} from Google Photos…`);
+      try {
+        const r = await fetch(items[i].mediaFile.baseUrl + `=w${MAX_SIDE}-h${MAX_SIDE}`, { headers: { Authorization: 'Bearer ' + pick.token } });
+        if (r.ok) { await addBlob(await r.blob()); ok++; }
+      } catch {}
+    }
+    gapi('/sessions/' + pick.id, { method: 'DELETE' }).catch(() => {});
+    gState(`Added ${ok} photo${ok === 1 ? '' : 's'} from Google Photos.` + (ok < items.length ? ` ${items.length - ok} could not be copied.` : ''));
+  } catch (e) { gState(e.message); }
+  pick = null; savePick(); refreshKeys();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && pick?.id) poll(); });
+
+$('gallery').addEventListener('click', () => { loadGoogle(); $('dlg').showModal(); });
+$('gClose').addEventListener('click', () => $('dlg').close());
+if (pick?.id) { loadGoogle(); $('dlg').showModal(); $('gOpen').hidden = false; poll(); }   // came back after a reload mid-pick
+
+paint(); refreshKeys();
+}
+</script>
+</body>
+</html>
