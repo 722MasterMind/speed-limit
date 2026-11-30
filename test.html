@@ -106,10 +106,10 @@ dialog::backdrop{background:#000a}
 .toggle[aria-pressed=true] i{color:var(--ok)}
 .chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .chip{min-height:0;padding:11px 12px;text-align:left;border-radius:16px;display:grid;gap:2px}
-.chip:last-child{grid-column:1/-1}
 .chip b{font-size:16px}.chip small{font-weight:500;font-size:12.5px;color:var(--dim);line-height:1.3}
 .chip[aria-pressed=true]{border-color:var(--amber);background:#ffb02e1a}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--card);border:1px solid var(--edge);border-radius:16px}
+.seg3{grid-template-columns:1fr 1fr 1fr}
 .seg button{min-height:42px;border:0;border-radius:12px;background:none;font-size:15px;font-weight:600;color:var(--dim)}
 .seg button[aria-pressed=true]{background:var(--card2);color:var(--ink);box-shadow:0 2px 8px #0006}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
@@ -184,20 +184,24 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
   <h2>Settings</h2>
 
   <div class="group"><h3>Voice</h3>
-    <div class="seg" id="segGender"><button data-g="female">Female</button><button data-g="male">Male</button></div>
-    <div class="chips" id="chips" style="margin-top:10px">
-      <button class="chip" data-style="classic"><b>Classic</b><small>Proper, polite English</small></button>
-      <button class="chip" data-style="easy"><b>Easygoing</b><small>Relaxed, everyday talk</small></button>
-      <button class="chip" data-style="genz"><b>Gen Z</b><small>Younger slang</small></button>
-      <button class="chip" data-style="hiphop"><b>Hip-hop</b><small>Street &amp; rap slang</small></button>
-      <button class="chip" data-style="roast"><b>Roast</b><small>Sarcastic. Mocks your driving.</small></button>
+    <div class="chips" id="voices">
+      <button class="chip" data-v="genz-f"><b>Gen Z</b><small>Female</small></button>
+      <button class="chip" data-v="genz-m"><b>Gen Z</b><small>Male</small></button>
+      <button class="chip" data-v="hiphop-f"><b>Hip-hop</b><small>Female</small></button>
+      <button class="chip" data-v="hiphop-m"><b>Hip-hop</b><small>Male</small></button>
+      <button class="chip" data-v="brit-f"><b>British</b><small>Female</small></button>
+      <button class="chip" data-v="brit-m"><b>British</b><small>Male</small></button>
+      <button class="chip" data-v="span-f"><b>Spanish accent</b><small>Female</small></button>
+      <button class="chip" data-v="span-m"><b>Spanish accent</b><small>Male</small></button>
     </div>
+    <h3 style="margin-top:14px">Tone</h3>
+    <div class="seg seg3" id="tones"><button data-t="clean">Clean</button><button data-t="funny">Funny</button><button data-t="salty">Salty</button></div>
+    <p class="hint" id="toneHint"></p>
     <div class="list" style="margin-top:10px">
       <button class="toggle" id="tVoice" aria-pressed="true">Spoken alerts <i>On</i></button>
-      <button class="toggle" id="tSalty" aria-pressed="false">Language <i>Clean</i></button>
       <button id="test">Hear a sample <i style="font-style:normal;color:var(--dim)">▶</i></button>
     </div>
-    <p class="hint" id="saltyHint">Classic always stays clean.</p>
+    <p class="hint">These use the voices built into your phone. On iPhone, extra “Enhanced” voices can sound more natural: Settings › Accessibility › Spoken Content › Voices › English.</p>
   </div>
 
   <div class="group"><h3>Alerts</h3>
@@ -250,79 +254,51 @@ let carry = null;                                                    // last kno
 const store = (() => { try { return JSON.parse(localStorage.getItem('slp') || '{}'); } catch { return {}; } })();
 const LEADS = [{ t: 'Off' }, { t: '10 s', s: 10 }, { t: '20 s', s: 20 }, { t: '30 s', s: 30 }, { t: '500 ft', m: 152 }, { t: '1000 ft', m: 305 }, { t: '¼ mi', m: 402 }, { t: '½ mi', m: 805 }];
 const LOOKAHEAD = 1300;
-const opt = { voice: store.voice ?? true, warn: store.warn ?? false, lead: store.lead ?? 2, gender: store.gender === 'male' ? 'male' : 'female', photos: store.photos ?? true,
-  style: ['classic', 'easy', 'genz', 'hiphop', 'roast'].includes(store.style) ? store.style : 'classic', salty: store.salty ?? false };
+const VOICES = ['genz-f', 'genz-m', 'hiphop-f', 'hiphop-m', 'brit-f', 'brit-m', 'span-f', 'span-m'];
+const opt = { voice: store.voice ?? true, warn: store.warn ?? false, lead: store.lead ?? 2, photos: store.photos ?? true,
+  voiceId: VOICES.includes(store.voiceId) ? store.voiceId : (store.gender === 'male' ? 'genz-m' : 'genz-f'),
+  tone: ['clean', 'funny', 'salty'].includes(store.tone) ? store.tone : 'clean' };
 
-/* ---------- what the voice says, per style ----------
-   Each event has a few phrasings picked at random so it doesn't sound robotic. Spelled the way it should be SPOKEN
-   (phone voices read "fr" or "rn" letter by letter). s_ lists are added when Language is set to Salty (never for Classic). */
-const STYLES = {
-  classic: { rate: 0.95,
-    start: ['Speed limit alerts are on. Drive safely.'],
-    demo: ['Demo drive starting.'],
-    test: ['Hello. Speed limit 45. The voice is working.'],
-    limit: [a => `Speed limit ${a.n}.`],
-    heads: [a => `The speed limit ${a.dir} to ${a.n} in ${a.dist}.`],
-    slow: [a => `Please slow down. The limit drops to ${a.n} just ahead.`],
-    t1: [a => `Please ease off. The limit is ${a.n}.`],
-    t2: [a => `You are ${a.by} over the limit of ${a.n}. Please slow down.`],
-    t3: [a => `Please slow down now. You are ${a.by} miles per hour over the limit.`] },
-  easy: { rate: 1,
-    start: ['Alright, speed alerts are on. Let’s roll.', 'Speed alerts on. Have a good drive.'],
-    demo: ['Okay, here comes the demo drive.'],
-    test: ['Hey there. Speed limit 45. Sounding good?'],
-    limit: [a => `Limit’s ${a.n} here.`, a => `Now it’s ${a.n}.`],
-    heads: [a => `Heads up, it ${a.dir} to ${a.n} in ${a.dist}.`],
-    slow: [a => `Limit’s dropping to ${a.n} up ahead. Time to ease off.`],
-    t1: [a => `Little quick there. Limit’s ${a.n}.`, a => `Easy now, it’s a ${a.n}.`],
-    t2: [a => `You’re ${a.by} over. Let’s bring it down to ${a.n}.`],
-    t3: [a => `Whoa, ${a.by} over. Bring it down now.`],
-    s_slow: [a => `Hey, what the hell? It drops to ${a.n} and you’re not slowing down.`],
-    s_t3: [a => `Damn, you’re ${a.by} over. Bring it down.`] },
-  genz: { rate: 1.05,
-    start: ['Speed alerts on. Let’s get this bread, safely.', 'Okay we’re live. Speed alerts on.'],
-    demo: ['Demo drive. It’s giving test mode.'],
-    test: ['Hiii. Speed limit 45. The voice is working, no cap.'],
-    limit: [a => `Limit’s ${a.n}, no cap.`, a => `It’s a ${a.n} now, just so you know.`],
-    heads: [a => `Heads up bestie, it ${a.dir} to ${a.n} in ${a.dist}.`],
-    slow: [a => `It’s dropping to ${a.n} and you’re not slowing down. That’s not it.`],
-    t1: [a => `Lowkey a little fast. Limit’s ${a.n}.`],
-    t2: [a => `Okay you’re ${a.by} over. Not the vibe. Slow it down.`],
-    t3: [a => `Nah for real, ${a.by} over. Slow down right now.`, a => `${a.by} over is literally so not it. Slow down.`],
-    s_slow: [a => `Bro, it drops to ${a.n} and you’re still sending it? Hell no.`],
-    s_t3: [a => `Bro, ${a.by} over? That’s wild as hell. Slow down.`] },
-  hiphop: { rate: 1,
-    start: ['Yo, speed alerts locked in. Let’s ride.'],
-    demo: ['Aight, demo drive. Watch this.'],
-    test: ['Yo. Speed limit 45. We good.'],
-    limit: [a => `Limit’s ${a.n} out here.`, a => `We on ${a.n} now.`],
-    heads: [a => `Heads up, it ${a.dir} to ${a.n} in ${a.dist}.`],
-    slow: [a => `Yo, it’s droppin’ to ${a.n} and you ain’t slowin’ down.`],
-    t1: [a => `Ease up a little. Limit’s ${a.n}.`],
-    t2: [a => `You ${a.by} over, fam. Bring it down to ${a.n}.`],
-    t3: [a => `Yo, you ${a.by} over. Chill, slow it down for real.`],
-    s_slow: [a => `Yo what the hell, it’s droppin’ to ${a.n} and you ain’t slowin’.`],
-    s_t3: [a => `Yo, you ${a.by} over. Slow your ass down for real.`] },
-  roast: { rate: 1,
-    start: ['Oh good, you’re driving. Speed alerts on. Try not to embarrass us.', 'Alerts on. Let’s see how long until you need me.'],
-    demo: ['Demo drive. Finally, a drive where you can’t hurt anyone.'],
-    test: ['Testing. Yes, I can hear you. Unfortunately. Speed limit 45.'],
-    limit: [a => `Speed limit ${a.n}. That’s the number on the sign, in case reading isn’t your thing.`, a => `It’s ${a.n} now. Try to stay under it. I know, it’s hard.`, a => `Limit ${a.n}. I believe in you. Barely.`],
-    heads: [a => `Heads up, it ${a.dir} to ${a.n} in ${a.dist}. I’ll wait while you find the brake.`, a => `Limit ${a.dir} to ${a.n} in ${a.dist}. Pretend you saw that coming.`],
-    slow: [a => `It drops to ${a.n} and you’re still going. Bold strategy.`, a => `Limit’s dropping to ${a.n}. The brake is the wide pedal, by the way.`],
-    t1: [a => `${a.by} over. Cute. The limit’s ${a.n}.`, a => `Little fast there, speed racer. It’s a ${a.n}.`],
-    t2: [a => `${a.by} over. Slow it down, Holmes! You got nowhere to go that fast!`, a => `${a.by} over. Did someone tell you this was a racetrack? Because they lied.`, a => `${a.by} over the ${a.n}. Your insurance company just felt a chill.`],
-    t3: [a => `${a.by} over? Who taught you how to drive, dummy? Slow down!`, a => `What are you doing?! You’re ${a.by} over!`, a => `${a.by} over. Congratulations, you’ve unlocked: a ticket. Slow down.`, a => `${a.by} over? Who taught you to drive, a video game? Slow down.`],
-    s_slow: [a => `What the hell are you doing?! It drops to ${a.n}!`, a => `It drops to ${a.n} and you’re still gunning it like an idiot.`],
-    s_t2: [a => `${a.by} over. Damn, the brake is the other pedal, genius.`],
-    s_t3: [a => `What the hell are you doing?! ${a.by} over!`, a => `${a.by} over? Who the hell taught you to drive? Slow down.`] }
+/* ---------- what the voice says ----------
+   Clean is the original script. Funny only changes the speeding / not-slowing warnings (short, with a nickname).
+   Salty is street slang throughout. Kept short on purpose. Spelled the way it should be SPOKEN. */
+const NAMES = ['numnuts', 'dummy', 'speed racer', 'J Lo', 'double oh seven', 'Richard Petty', 'Megan Thee Stallion', 'schmuck'];
+let lastName = '';
+const nick = () => { let n; do n = NAMES[Math.floor(Math.random() * NAMES.length)]; while (n === lastName); return lastName = n; };
+const CLEAN = {
+  start: () => 'Speed limit alerts on',
+  demo: () => 'Demo drive starting',
+  test: () => 'Speed limit 45. Voice is working.',
+  limit: a => `Speed limit ${a.n}`,
+  heads: a => `Heads up. Speed limit ${a.dir} to ${a.n} in ${a.dist}`,
+  slow: () => 'Speed limit drops ahead, and you aren’t slowing down!',
+  t1: a => `Slow down. Limit is ${a.n}.`,
+  t2: a => `Slow down now. You are ${a.by} over the limit of ${a.n}.`,
+  t3: a => `Slow down now! You are ${a.by} miles per hour over the limit.`
+};
+const SCRIPT = {
+  clean: CLEAN,
+  funny: { ...CLEAN,
+    test: () => 'Speed limit 45. Don’t make me call you names.',
+    slow: [a => `It drops to ${a.n}, ${a.nm}. Slow down!`, a => `Brake, ${a.nm}! It’s ${a.n} up ahead.`],
+    t1: [a => `Easy, ${a.nm}. It’s ${a.n}.`, a => `Little fast, ${a.nm}.`],
+    t2: [a => `Slow it down, ${a.nm}! ${a.by} over!`, a => `${a.by} over, ${a.nm}. Ease up!`],
+    t3: [a => `What are you doing, ${a.nm}?! ${a.by} over!`, a => `${a.by} over? Who taught you to drive, ${a.nm}?`] },
+  salty: {
+    start: () => 'Speed alerts on. Let’s ride.',
+    demo: () => 'Aight, demo drive.',
+    test: () => 'Yo, speed limit 45. We good.',
+    limit: [a => `Limit ${a.n}, ya feel me?`, a => `It’s ${a.n} now.`],
+    heads: a => `Heads up, it ${a.dir} to ${a.n} in ${a.dist}.`,
+    slow: a => `Yo, it’s droppin’ to ${a.n}. Ease up!`,
+    t1: a => `Ease up, it’s ${a.n}, ya know what I mean?`,
+    t2: a => `Yo, you ${a.by} over. Slow it down!`,
+    t3: a => `Yo, chill! You ${a.by} over, for real!` }
 };
 function line(ev, a = {}) {
-  const st = STYLES[opt.style] || STYLES.classic;
-  let list = st[ev] || STYLES.classic[ev];
-  if (opt.salty && opt.style !== 'classic' && st['s_' + ev]) list = list.concat(st['s_' + ev], st['s_' + ev]);   // salty lines come up more often
-  const pick = list[Math.floor(Math.random() * list.length)];
-  return typeof pick === 'function' ? pick(a) : pick;
+  let f = (SCRIPT[opt.tone] || CLEAN)[ev] || CLEAN[ev];
+  if (Array.isArray(f)) f = f[Math.floor(Math.random() * f.length)];
+  return f({ ...a, nm: /^(slow|t\d)$/.test(ev) ? nick() : '' });
 }
 const save = () => { try { localStorage.setItem('slp', JSON.stringify(opt)); } catch {} };
 
@@ -480,36 +456,58 @@ const shownDist = m => m < 241 ? `in ${Math.round(m * 3.28084 / 50) * 50} ft` : 
 
 /* ---------- voice ---------- */
 // Browsers don't report a voice's gender, so match on the known voice names for iPhone, Android, Windows, Mac and Chrome.
-const MALE_RE = /\b(male|man|alex|aaron|arthur|daniel|fred|gordon|oliver|rishi|tom|evan|nathan|reed|rocko|grandpa|eddy|ralph|albert|junior|david|mark|guy|ryan|george|james|christopher|eric|roger|steffan|brian|davis|tony|jason)\b|en-[a-z]{2}-x-(iol|iom|tpd|rjs|gbd|gbb|aud)/i;
-const FEMALE_RE = /\b(female|woman|samantha|ava|allison|susan|victoria|karen|moira|tessa|serena|kate|martha|catherine|fiona|veena|nicky|zoe|joelle|flo|sandy|shelley|grandma|kathy|zira|aria|jenny|hazel|susan|heera|libby|sonia|michelle|emma|ana|sara|nancy|jane|google us english)\b|en-[a-z]{2}-x-(sfg|tpf|tpc|iog|iob|ioc|gba|gbc|gbg|aua|auc)/i;
+const MALE_RE = /\b(male|man|alex|aaron|arthur|daniel|fred|gordon|oliver|rishi|tom|evan|nathan|reed|rocko|eddy|ralph|david|mark|guy|ryan|george|james|christopher|eric|roger|brian|davis|tony|jason|jorge|juan|diego|carlos|andres|andrés|pablo|enrique|alvaro)\b|en-[a-z]{2}-x-(iol|iom|tpd|rjs|gbd|gbb|aud)|es-[a-z]{2}-x-(eed|eef)/i;
+const FEMALE_RE = /\b(female|woman|samantha|ava|allison|susan|victoria|karen|moira|tessa|serena|kate|martha|catherine|fiona|veena|nicky|zoe|joelle|flo|sandy|shelley|aria|jenny|hazel|heera|libby|sonia|michelle|emma|nancy|jane|stephanie|paulina|monica|mónica|marisol|angelica|angélica|isabela|helena|lucia|lucía|elvira|dalia|laura)\b|en-[a-z]{2}-x-(sfg|tpf|tpc|iog|iob|ioc|gba|gbc|gbg|aua|auc)/i;
 // Apple's novelty/robot voices often stay silent or sound wrong, so never pick them
-const NOVELTY_RE = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|ralph|kathy|fred|deranged|hysterical|pipe organ)\b/i;
+const NOVELTY_RE = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|ralph|kathy|fred|deranged|hysterical|pipe organ|grandma|grandpa|rocko|shelley|sandy|flo|eddy|reed)\b/i;
+// Each voice option: which language voices to use, preferred voice names (best first), speaking rate and pitch.
+const VPROF = {
+  'genz-f':   { lang: /^en-us/, male: false, prefer: ['zoe', 'nicky', 'ava', 'samantha', 'allison', 'aria', 'jenny'], rate: 1.08, pitch: 1.12 },
+  'genz-m':   { lang: /^en-us/, male: true,  prefer: ['evan', 'nathan', 'aaron', 'tom', 'guy', 'davis'], rate: 1.08, pitch: 1.02 },
+  'hiphop-f': { lang: /^en-us/, male: false, prefer: ['allison', 'susan', 'samantha', 'ava', 'michelle', 'jenny'], rate: 0.98, pitch: 0.92, notSameAs: 'genz-f' },
+  'hiphop-m': { lang: /^en-us/, male: true,  prefer: ['aaron', 'tom', 'nathan', 'evan', 'davis', 'guy'], rate: 0.96, pitch: 0.82, notSameAs: 'genz-m' },
+  'brit-f':   { lang: /^en-gb/, male: false, prefer: ['kate', 'serena', 'stephanie', 'martha', 'libby', 'sonia', 'google uk english female'], rate: 1, pitch: 1 },
+  'brit-m':   { lang: /^en-gb/, male: true,  prefer: ['daniel', 'arthur', 'oliver', 'ryan', 'google uk english male'], rate: 1, pitch: 1 },
+  // a Spanish voice reading English text gives English with a Spanish accent
+  'span-f':   { lang: /^es-/,   male: false, prefer: ['paulina', 'monica', 'mónica', 'marisol', 'angelica', 'angélica', 'isabela', 'elvira', 'dalia', 'helena'], rate: 0.95, pitch: 1, spanish: true },
+  'span-m':   { lang: /^es-/,   male: true,  prefer: ['jorge', 'juan', 'diego', 'carlos', 'andrés', 'andres', 'alvaro', 'pablo'], rate: 0.95, pitch: 1, spanish: true }
+};
 let voice = null, voiceFallback = false, voiceBroken = false;
+const vlang = v => v.lang.replace('_', '-').toLowerCase();
+function chooseVoice(id) {
+  const P = VPROF[id], all = speechSynthesis.getVoices().filter(v => v.lang && !NOVELTY_RE.test(v.name));
+  const want = P.male ? MALE_RE : FEMALE_RE, avoid = P.male ? FEMALE_RE : MALE_RE;
+  const fits = v => want.test(v.name + ' ' + v.voiceURI) && !(P.male && /female/i.test(v.name));
+  const rank = v => { const n = v.name.toLowerCase(), i = P.prefer.findIndex(x => n.includes(x));
+    return (i < 0 ? 50 : i) - (/enhanced|premium|neural|natural/i.test(v.name + v.voiceURI) ? 30 : 0) - (v.localService ? 1 : 0); };
+  const skip = P.notSameAs ? chooseVoice(P.notSameAs).v : null;      // hip-hop gets a different voice than Gen Z when the phone has one
+  const pool = all.filter(v => P.lang.test(vlang(v)) && fits(v)).sort((a, b) => rank(a) - rank(b));
+  let v = pool.find(x => x !== skip) || pool[0];
+  if (v) return { v, fallback: false };
+  // the phone has no voice of that kind: use a US voice and shift its pitch toward the chosen type
+  v = all.filter(x => /^en-us/.test(vlang(x)) && !avoid.test(x.name)).sort((a, b) => rank(a) - rank(b))[0] || all.find(x => /^en/.test(vlang(x))) || null;
+  return { v, fallback: true };
+}
 function pickVoice() {
   voiceBroken = false;
-  try {
-    const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.replace('_', '-').toLowerCase().startsWith('en') && !NOVELTY_RE.test(v.name))
-      .sort((a, b) => /enhanced|premium/i.test(b.name + b.voiceURI) - /enhanced|premium/i.test(a.name + a.voiceURI));
-    const want = opt.gender === 'male' ? MALE_RE : FEMALE_RE, avoid = opt.gender === 'male' ? FEMALE_RE : MALE_RE;
-    const fits = v => want.test(v.name + ' ' + v.voiceURI) && !(opt.gender === 'male' && /female/i.test(v.name));
-    const us = v => /en-us/i.test(v.lang.replace('_', '-'));
-    const match = vs.find(v => fits(v) && us(v) && v.localService) || vs.find(v => fits(v) && us(v)) || vs.find(fits);
-    voiceFallback = !match;
-    // no matching voice on this device: use a neutral one and shift its pitch instead
-    voice = match || vs.find(v => us(v) && v.localService && !avoid.test(v.name)) || vs.find(v => us(v) && v.localService) || vs[0] || null;
-  } catch {}
+  try { const c = chooseVoice(opt.voiceId); voice = c.v; voiceFallback = c.fallback; } catch {}
 }
+// Spanish voices would read "45" as "cuarenta y cinco", so spell numbers out in English for them
+const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const words = n => n < 20 ? ONES[n] : n < 100 ? TENS[Math.floor(n / 10)] + (n % 10 ? ' ' + ONES[n % 10] : '') : String(n);
 if ('speechSynthesis' in window) { pickVoice(); try { speechSynthesis.onvoiceschanged = pickVoice; } catch {} }
 function say(text, test) {
   if (!opt.voice && !test) return;
   if (!('speechSynthesis' in window)) { if (test) showErr('This browser can’t speak. Open the page in Safari (not inside another app’s preview).'); return; }
-  const shift = opt.gender === 'male' ? 0.7 : 1.2;
+  const P = VPROF[opt.voiceId], shift = P.pitch * (P.male ? 0.75 : 1.15);
+  if (P.spanish && voice && !voiceFallback) text = text.replace(/\d+/g, d => words(+d));
   // useChosen=false falls back to the phone's default voice, pitched toward the chosen type
   const make = useChosen => {
     const u = new SpeechSynthesisUtterance(text);
-    u.rate = (STYLES[opt.style] || STYLES.classic).rate; u.volume = 1; u.lang = 'en-US';
+    u.rate = P.rate; u.volume = 1; u.lang = 'en-US';
     u.pitch = shift;
-    if (useChosen && voice) try { u.voice = voice; u.lang = voice.lang; u.pitch = voiceFallback ? shift : 1; } catch { voiceBroken = true; }
+    if (useChosen && voice) try { u.voice = voice; u.lang = voice.lang; u.pitch = voiceFallback ? shift : P.pitch; } catch { voiceBroken = true; }
     return u;
   };
   const tried = useChosen => `Voice tried: ${useChosen && voice ? voice.name : 'iPhone default'} (${speechSynthesis.getVoices().length} voices on this phone).`;
@@ -666,10 +664,9 @@ function paint() {
   tog('tLead', opt.lead > 0, LEADS[opt.lead].t);
   tog('tPhotos', opt.photos, opt.photos ? 'On' : 'Off');
   $('qPhotos').setAttribute('aria-pressed', opt.photos); $('qPhotos').setAttribute('aria-label', opt.photos ? 'Hide gallery' : 'Show gallery');
-  tog('tSalty', opt.salty && opt.style !== 'classic', opt.style === 'classic' ? 'Clean' : opt.salty ? 'Salty' : 'Clean');
-  $('tSalty').disabled = opt.style === 'classic';
-  for (const b of document.querySelectorAll('#segGender button')) b.setAttribute('aria-pressed', b.dataset.g === opt.gender);
-  for (const b of document.querySelectorAll('#chips .chip')) b.setAttribute('aria-pressed', b.dataset.style === opt.style);
+  for (const b of document.querySelectorAll('#voices .chip')) b.setAttribute('aria-pressed', b.dataset.v === opt.voiceId);
+  for (const b of document.querySelectorAll('#tones button')) b.setAttribute('aria-pressed', b.dataset.t === opt.tone);
+  $('toneHint').textContent = { clean: 'Normal, professional announcements.', funny: 'Calls you names when you speed or don’t slow down.', salty: 'Street slang, kept short.' }[opt.tone];
   $('gallery').querySelector('i').textContent = photoKeys.length;
   $('gCount').textContent = photoKeys.length ? `${photoKeys.length} photo${photoKeys.length > 1 ? 's' : ''} saved on this phone. They show inside the sign while you drive.` : 'No photos yet.';
 }
@@ -681,9 +678,8 @@ $('go').addEventListener('click', () => watchId == null ? start() : stop());
 $('tVoice').addEventListener('click', () => { opt.voice = !opt.voice; save(); paint(); });
 $('tWarn').addEventListener('click', () => { opt.warn = !opt.warn; save(); paint(); });
 $('tLead').addEventListener('click', () => { opt.lead = (opt.lead + 1) % LEADS.length; save(); paint(); });
-$('tSalty').addEventListener('click', () => { opt.salty = !opt.salty; save(); paint(); });
-for (const b of document.querySelectorAll('#segGender button')) b.addEventListener('click', () => { opt.gender = b.dataset.g; save(); paint(); pickVoice(); sample(); });
-for (const b of document.querySelectorAll('#chips .chip')) b.addEventListener('click', () => { opt.style = b.dataset.style; save(); paint(); sample(); });   // preview right away
+for (const b of document.querySelectorAll('#voices .chip')) b.addEventListener('click', () => { opt.voiceId = b.dataset.v; save(); paint(); pickVoice(); sample(); });   // preview right away
+for (const b of document.querySelectorAll('#tones button')) b.addEventListener('click', () => { opt.tone = b.dataset.t; save(); paint(); sample(); });
 $('test').addEventListener('click', sample);
 $('openSet').addEventListener('click', () => $('sheet').showModal());
 $('closeSet').addEventListener('click', () => $('sheet').close());
