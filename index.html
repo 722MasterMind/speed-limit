@@ -141,7 +141,6 @@ dialog .controls{gap:10px;margin-top:14px}
 {
 const $ = id => document.getElementById(id);
 const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
-<<<<<<< HEAD
 const MAX_ROAD_DIST = 35, FETCH_TIMEOUT = 20000;
 // Two query modes: around town every street within 2.5 km; at highway speed only major roads but over a wider area,
 // so the download is small, finishes fast and lasts several minutes at 70 mph instead of ~40 s.
@@ -151,10 +150,6 @@ const MODES = {
 };
 let mode = 'town', loadedMode = null;
 let carry = null;                                                    // last known limit on this road, for segments OSM left untagged
-=======
-const FETCH_RADIUS = 2500, REFETCH_AT = 1200, MAX_ROAD_DIST = 35;
-const ROADS = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link';
->>>>>>> parent of 554fe11 (Delete index.html)
 
 const store = (() => { try { return JSON.parse(localStorage.getItem('slp') || '{}'); } catch { return {}; } })();
 const LEADS = [{ t: 'Off' }, { t: '10 s', s: 10 }, { t: '20 s', s: 20 }, { t: '30 s', s: 30 }, { t: '500 ft', m: 152 }, { t: '1000 ft', m: 305 }, { t: '¼ mi', m: 402 }, { t: '½ mi', m: 805 }];
@@ -201,7 +196,6 @@ function limitFor(w, forward) {
 
 /* ---------- OpenStreetMap data ---------- */
 async function loadRoads(lat, lon) {
-<<<<<<< HEAD
   fetching = true; if (!ways.length) setStatus('warn', 'Loading road data…');
   const M = MODES[mode], want = mode;
   const q = `[out:json][timeout:25];way(around:${M.radius},${lat.toFixed(5)},${lon.toFixed(5)})[highway~"^(${M.roads})$"];out tags geom;`;
@@ -213,15 +207,6 @@ async function loadRoads(lat, lon) {
       const j = await r.json();
       clearTimeout(timer);
       loadedMode = want;
-=======
-  fetching = true; setStatus('warn', 'Loading road data…');
-  const q = `[out:json][timeout:25];way(around:${FETCH_RADIUS},${lat.toFixed(5)},${lon.toFixed(5)})[highway~"^(${ROADS})$"];out tags geom;`;
-  for (const url of OVERPASS) {
-    try {
-      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      if (!r.ok) throw new Error(r.status);
-      const j = await r.json();
->>>>>>> parent of 554fe11 (Delete index.html)
       ways = j.elements.filter(e => e.geometry && e.geometry.length > 1).map(e => ({
         id: e.id, tags: e.tags || {}, pts: e.geometry.map(g => [g.lat, g.lon]),
         oneway: ['yes', '1', 'true'].includes((e.tags || {}).oneway)
@@ -231,17 +216,10 @@ async function loadRoads(lat, lon) {
       center = [lat, lon]; fetching = false;
       setStatus('ok', `GPS on · ${ways.length} roads loaded`);
       return;
-<<<<<<< HEAD
     } catch (e) { clearTimeout(timer); /* try next server */ }
   }
   fetching = false; setStatus('err', 'Could not reach map data. Retrying soon…');
   setTimeout(() => { center = null; }, 8000);
-=======
-    } catch (e) { /* try next server */ }
-  }
-  fetching = false; setStatus('err', 'Could not reach map data. Retrying soon…');
-  setTimeout(() => { center = null; }, 15000);
->>>>>>> parent of 554fe11 (Delete index.html)
 }
 
 /* ---------- pick the road you are on ---------- */
@@ -400,19 +378,14 @@ function onFix(p) {
   if (!last || meters(last, pos) > 8) last = pos;
 
   $('speed').innerHTML = (mph == null ? '--' : Math.round(mph)) + '<span>mph</span>';
-<<<<<<< HEAD
   if (mph != null) { if (mph > 50) mode = 'highway'; else if (mph < 30) mode = 'town'; }   // gap between 30 and 50 stops flip-flopping
   const needLoad = !demoTimer && (!center || meters(center, pos) > MODES[loadedMode || mode].refetch || loadedMode !== mode);
   if (!fetching && needLoad) loadRoads(pos[0], pos[1]);
-=======
-  if (!fetching && (!center || meters(center, pos) > REFETCH_AT)) loadRoads(pos[0], pos[1]);
->>>>>>> parent of 554fe11 (Delete index.html)
   if (!ways.length) return;
   if (!fetching) setStatus(p.coords.accuracy > 40 ? 'warn' : 'ok', `GPS ±${Math.round(p.coords.accuracy)} m · ${ways.length} roads loaded`);
 
   const m = matchRoad(pos);
   curWay = m;
-<<<<<<< HEAD
   let limit = m ? limitFor(m.w, m.forward) : null;
   // OSM splits an interstate into many short pieces (bridges, lane changes) and some pieces have no limit tagged.
   // Keep the last limit while you stay on the same route (same ref like "I 84", or same name).
@@ -423,9 +396,6 @@ function onFix(p) {
     else if (sameRoad) limit = carry.limit;
     else carry = null;
   }
-=======
-  const limit = m ? limitFor(m.w, m.forward) : null;
->>>>>>> parent of 554fe11 (Delete index.html)
   $('road').textContent = m ? (m.w.tags.name || m.w.tags.ref || 'Unnamed road') : 'No road matched';
 
   // require two fixes in a row before announcing a change
@@ -501,11 +471,7 @@ async function start() {
 }
 function stop() {
   if (watchId != null) navigator.geolocation.clearWatch(watchId);
-<<<<<<< HEAD
   watchId = null; announced = null; warnedAhead = null; $('ahead').classList.remove('show'); pending = null; curWay = null; carry = null;
-=======
-  watchId = null; announced = null; warnedAhead = null; $('ahead').classList.remove('show'); pending = null; curWay = null;
->>>>>>> parent of 554fe11 (Delete index.html)
   try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
   $('go').textContent = 'Start'; $('go').classList.remove('on');
   setGallery(false); showMsg(null); tier = tierCand = tierCount = 0; document.body.classList.remove('alarm');
@@ -554,11 +520,7 @@ function startDemo() {
     { id: -2, tags: { highway: 'primary', name: 'Demo Road', maxspeed: '45 mph' }, pts: demoLine(0, 2000), oneway: false },
     { id: -3, tags: { highway: 'primary', name: 'Demo Road', maxspeed: '30 mph' }, pts: demoLine(2000, 3000), oneway: false }
   ];
-<<<<<<< HEAD
   notSlowId = null; carry = null;
-=======
-  notSlowId = null;
->>>>>>> parent of 554fe11 (Delete index.html)
   nodes = new Map();
   for (const w of ways) w.pts.forEach((p, idx) => { const k = key(p); (nodes.get(k) || nodes.set(k, []).get(k)).push({ w, idx }); });
   center = demoPt(500); fetching = false;
