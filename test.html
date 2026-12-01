@@ -36,11 +36,12 @@ main{max-width:520px;margin:0 auto;min-height:100%;display:flex;flex-direction:c
 .slash{display:none}
 
 /* the sign */
-.sign{background:#fff;color:#111;border-radius:26px;padding:10px;box-shadow:0 18px 50px #0009,0 0 0 1px #fff2 inset;
+.sign{background:#fff;color:#111;border-radius:22px;padding:9px;box-shadow:0 18px 50px #0009,0 0 0 1px #fff2 inset;
+  width:min(100%,54vh);aspect-ratio:24/30;margin:0 auto;display:flex;
   transition:transform .35s var(--ease),box-shadow .5s var(--ease);font-family:Overpass,var(--ui)}
-.sign-in{border:6px solid #111;border-radius:17px;text-align:center;padding:14px 8px 6px;position:relative;overflow:hidden}
-.sign small{display:block;font-weight:800;font-size:clamp(26px,9vw,44px);line-height:1;letter-spacing:.02em}
-.sign b{display:block;font-weight:900;font-size:clamp(116px,44vw,200px);line-height:.95;font-variant-numeric:tabular-nums;transition:opacity .25s,transform .35s var(--ease)}
+.sign-in{flex:1;border:6px solid #111;border-radius:15px;text-align:center;padding:5% 6% 6%;position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center}
+.sign small{display:block;font-weight:800;font-size:clamp(20px,8vw,38px);line-height:1.02;letter-spacing:.02em}
+.sign b{flex:1;display:flex;align-items:center;justify-content:center;width:100%;font-weight:900;font-size:min(46vw,30vh);line-height:.9;font-variant-numeric:tabular-nums;transition:opacity .25s,transform .35s var(--ease)}
 .sign.unknown b{color:#c3c8ce}
 .sign.pulse b{animation:swap .45s var(--ease)}
 @keyframes swap{0%{opacity:0;transform:translateY(14px)}100%{opacity:1;transform:none}}
@@ -212,25 +213,13 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
   <div class="grab"></div>
   <h2>Settings</h2>
 
-  <div class="group"><h3>Voices</h3>
-    <div class="chips" id="voices">
-      <button class="chip" data-v="genz-f"><b>Gen Z</b><small>Female</small></button>
-      <button class="chip" data-v="genz-m"><b>Gen Z</b><small>Male</small></button>
-      <button class="chip" data-v="hiphop-f"><b>Hip-hop</b><small>Female</small></button>
-      <button class="chip" data-v="hiphop-m"><b>Hip-hop</b><small>Male</small></button>
-      <button class="chip" data-v="brit-f"><b>British</b><small>Female</small></button>
-      <button class="chip" data-v="brit-m"><b>British</b><small>Male</small></button>
-      <button class="chip" data-v="span-f"><b>Spanish accent</b><small>Female</small></button>
-      <button class="chip" data-v="span-m"><b>Spanish accent</b><small>Male</small></button>
-    </div>
-    <h3 style="margin-top:14px">Tone</h3>
-    <div class="seg seg3" id="tones"><button data-t="clean">Clean</button><button data-t="funny">Funny</button><button data-t="salty">Slang</button></div>
-    <p class="hint" id="toneHint"></p>
+  <div class="group"><h3>Voice</h3>
+    <div class="seg" id="gender"><button data-g="female">Female</button><button data-g="male">Male</button></div>
     <div class="list" style="margin-top:10px">
       <button class="toggle" id="tVoice" aria-pressed="true">Spoken alerts <i>On</i></button>
-      <button id="test">Hear a sample <i style="font-style:normal;color:var(--dim)">▶</i></button>
+      <button id="test">Hear a sample <i style="font-style:normal;color:var(--dim)">&#9654;</i></button>
     </div>
-    <p class="hint">These use the voices built into your phone. On iPhone, extra “Enhanced” voices can sound more natural: Settings › Accessibility › Spoken Content › Voices › English.</p>
+    <p class="hint">Uses the voices built into your phone. On iPhone, downloading an &ldquo;Enhanced&rdquo; voice sounds more natural: Settings &rsaquo; Accessibility &rsaquo; Spoken Content &rsaquo; Voices &rsaquo; English.</p>
   </div>
 
   <div class="group"><h3>Alerts</h3>
@@ -270,7 +259,7 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
 {
 const $ = id => document.getElementById(id);
 // Bump this with every change so you can tell at a glance which version a phone is running.
-const APP_VERSION = 'v1.9 · build 2026-11-30.8';
+const APP_VERSION = 'v2.1 · build 2026-11-30.10';
 // Public map servers. overpass-api.de now turns away many browsers (error 406), so there are several backups.
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -288,17 +277,10 @@ let carry = null;                                                    // last kno
 const store = (() => { try { return JSON.parse(localStorage.getItem('slp') || '{}'); } catch { return {}; } })();
 const LEADS = [{ t: 'Off' }, { t: '10 s', s: 10 }, { t: '20 s', s: 20 }, { t: '30 s', s: 30 }, { t: '500 ft', m: 152 }, { t: '1000 ft', m: 305 }, { t: '¼ mi', m: 402 }, { t: '½ mi', m: 805 }];
 const LOOKAHEAD = 1300;
-const VOICES = ['genz-f', 'genz-m', 'hiphop-f', 'hiphop-m', 'brit-f', 'brit-m', 'span-f', 'span-m'];
 const opt = { voice: store.voice ?? true, warn: store.warn ?? false, lead: store.lead ?? 2, photos: store.photos ?? true,
-  voiceId: VOICES.includes(store.voiceId) ? store.voiceId : (store.gender === 'male' ? 'genz-m' : 'genz-f'),
-  tone: ['clean', 'funny', 'salty'].includes(store.tone) ? store.tone : 'clean' };
+  gender: store.gender === 'male' ? 'male' : 'female' };
 
-/* ---------- what the voice says ----------
-   Clean is the original script. Funny only changes the speeding / not-slowing warnings (short, with a nickname).
-   Salty is street slang throughout. Kept short on purpose. Spelled the way it should be SPOKEN. */
-const NAMES = ['numnuts', 'dummy', 'speed racer', 'J Lo', 'double oh seven', 'Richard Petty', 'Megan Thee Stallion', 'schmuck'];
-let lastName = '';
-const nick = () => { let n; do n = NAMES[Math.floor(Math.random() * NAMES.length)]; while (n === lastName); return lastName = n; };
+/* ---------- what the voice says (professional, built-in voice) ---------- */
 const CLEAN = {
   start: () => 'Speed limit alerts on',
   demo: () => 'Demo drive starting',
@@ -310,35 +292,13 @@ const CLEAN = {
   t2: a => `Slow down now. You are ${a.by} over the limit of ${a.n}.`,
   t3: a => `Slow down now! You are ${a.by} miles per hour over the limit.`
 };
-const SCRIPT = {
-  clean: CLEAN,
-  funny: { ...CLEAN,
-    test: () => 'Speed limit 45. Don’t make me call you names.',
-    slow: [a => `It drops to ${a.n}, ${a.nm}. Slow down!`, a => `Brake, ${a.nm}! It’s ${a.n} up ahead.`],
-    t1: [a => `Easy, ${a.nm}. It’s ${a.n}.`, a => `Little fast, ${a.nm}.`],
-    t2: [a => `Slow it down, ${a.nm}! ${a.by} over!`, a => `${a.by} over, ${a.nm}. Ease up!`],
-    t3: [a => `What are you doing, ${a.nm}?! ${a.by} over!`, a => `${a.by} over? Who taught you to drive, ${a.nm}?`] },
-  salty: {
-    start: () => 'Speed alerts on. Let’s ride.',
-    demo: () => 'Aight, demo drive.',
-    test: () => 'Yo, speed limit 45. We good.',
-    limit: [a => `Limit ${a.n}, ya feel me?`, a => `It’s ${a.n} now.`],
-    heads: a => `Heads up, it ${a.dir} to ${a.n} in ${a.dist}.`,
-    slow: a => `Yo, it’s droppin’ to ${a.n}. Ease up!`,
-    t1: a => `Ease up, it’s ${a.n}, ya know what I mean?`,
-    t2: a => `Yo, you ${a.by} over. Slow it down!`,
-    t3: a => `Yo, chill! You ${a.by} over, for real!` }
-};
-function line(ev, a = {}) {
-  let f = (SCRIPT[opt.tone] || CLEAN)[ev] || CLEAN[ev];
-  if (Array.isArray(f)) f = f[Math.floor(Math.random() * f.length)];
-  return f({ ...a, nm: /^(slow|t\d)$/.test(ev) ? nick() : '' });
-}
+function line(ev, a = {}) { return (CLEAN[ev] || CLEAN.limit)(a); }
 const save = () => { try { localStorage.setItem('slp', JSON.stringify(opt)); } catch {} };
 
 let changeUntil = 0;
 let watchId = null, wakeLock = null, ways = [], center = null, fetching = false;
 let nodes = new Map(), warnedAhead = null;
+let cdId = null, cdIdx = -1, cdMarks = [];
 let last = null, heading = null, curWay = null, announced = null, pending = null, pendingCount = 0, lastWarn = 0;
 let tier = 0, tierCand = 0, tierCount = 0;                           // speeding tier: 0 ok, 1 = 5–8 over, 2 = 9–12 over, 3 = 13+ over
 const TIER_REPEAT = [0, 30000, 15000, 20000];                        // how often each tier repeats its alert (ms); 13+ has ~6 s of siren first
@@ -568,54 +528,39 @@ const MALE_RE = /\b(male|man|alex|aaron|arthur|daniel|fred|gordon|oliver|rishi|t
 const FEMALE_RE = /\b(female|woman|samantha|ava|allison|susan|victoria|karen|moira|tessa|serena|kate|martha|catherine|fiona|veena|nicky|zoe|joelle|flo|sandy|shelley|aria|jenny|hazel|heera|libby|sonia|michelle|emma|nancy|jane|stephanie|paulina|monica|mónica|marisol|angelica|angélica|isabela|helena|lucia|lucía|elvira|dalia|laura)\b|en-[a-z]{2}-x-(sfg|tpf|tpc|iog|iob|ioc|gba|gbc|gbg|aua|auc)/i;
 // Apple's novelty/robot voices often stay silent or sound wrong, so never pick them
 const NOVELTY_RE = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|ralph|kathy|fred|deranged|hysterical|pipe organ|grandma|grandpa|rocko|shelley|sandy|flo|eddy|reed)\b/i;
-// Each voice option: which language voices to use, preferred voice names (best first), speaking rate and pitch.
+// Preferred built-in US-English voice names (best first), per gender.
 const VPROF = {
-  'genz-f':   { lang: /^en-us/, male: false, prefer: ['zoe', 'nicky', 'ava', 'samantha', 'allison', 'aria', 'jenny'], rate: 1.08, pitch: 1.12 },
-  'genz-m':   { lang: /^en-us/, male: true,  prefer: ['evan', 'nathan', 'aaron', 'tom', 'guy', 'davis'], rate: 1.08, pitch: 1.02 },
-  'hiphop-f': { lang: /^en-us/, male: false, prefer: ['allison', 'susan', 'samantha', 'ava', 'michelle', 'jenny'], rate: 0.98, pitch: 0.92, notSameAs: 'genz-f' },
-  'hiphop-m': { lang: /^en-us/, male: true,  prefer: ['aaron', 'tom', 'nathan', 'evan', 'davis', 'guy'], rate: 0.96, pitch: 0.82, notSameAs: 'genz-m' },
-  'brit-f':   { lang: /^en-gb/, male: false, prefer: ['kate', 'serena', 'stephanie', 'martha', 'libby', 'sonia', 'google uk english female'], rate: 1, pitch: 1 },
-  'brit-m':   { lang: /^en-gb/, male: true,  prefer: ['daniel', 'arthur', 'oliver', 'ryan', 'google uk english male'], rate: 1, pitch: 1 },
-  // a Spanish voice reading English text gives English with a Spanish accent
-  'span-f':   { lang: /^es-/,   male: false, prefer: ['paulina', 'monica', 'mónica', 'marisol', 'angelica', 'angélica', 'isabela', 'elvira', 'dalia', 'helena'], rate: 0.95, pitch: 1, spanish: true },
-  'span-m':   { lang: /^es-/,   male: true,  prefer: ['jorge', 'juan', 'diego', 'carlos', 'andrés', 'andres', 'alvaro', 'pablo'], rate: 0.95, pitch: 1, spanish: true }
+  female: { prefer: ['samantha', 'ava', 'allison', 'susan', 'victoria', 'karen', 'zoe', 'jenny', 'aria', 'nicky', 'google us english'], male: false },
+  male:   { prefer: ['alex', 'aaron', 'evan', 'nathan', 'tom', 'daniel', 'fred', 'guy', 'davis', 'ryan'], male: true }
 };
 let voice = null, voiceFallback = false, voiceBroken = false;
 const vlang = v => v.lang.replace('_', '-').toLowerCase();
-function chooseVoice(id) {
-  const P = VPROF[id], all = speechSynthesis.getVoices().filter(v => v.lang && !NOVELTY_RE.test(v.name));
-  const want = P.male ? MALE_RE : FEMALE_RE, avoid = P.male ? FEMALE_RE : MALE_RE;
-  const fits = v => want.test(v.name + ' ' + v.voiceURI) && !(P.male && /female/i.test(v.name));
-  const rank = v => { const n = v.name.toLowerCase(), i = P.prefer.findIndex(x => n.includes(x));
-    return (i < 0 ? 50 : i) - (/enhanced|premium|neural|natural/i.test(v.name + v.voiceURI) ? 30 : 0) - (v.localService ? 1 : 0); };
-  const skip = P.notSameAs ? chooseVoice(P.notSameAs).v : null;      // hip-hop gets a different voice than Gen Z when the phone has one
-  const pool = all.filter(v => P.lang.test(vlang(v)) && fits(v)).sort((a, b) => rank(a) - rank(b));
-  let v = pool.find(x => x !== skip) || pool[0];
-  if (v) return { v, fallback: false };
-  // the phone has no voice of that kind: use a US voice and shift its pitch toward the chosen type
-  v = all.filter(x => /^en-us/.test(vlang(x)) && !avoid.test(x.name)).sort((a, b) => rank(a) - rank(b))[0] || all.find(x => /^en/.test(vlang(x))) || null;
-  return { v, fallback: true };
-}
 function pickVoice() {
   voiceBroken = false;
-  try { const c = chooseVoice(opt.voiceId); voice = c.v; voiceFallback = c.fallback; } catch {}
+  try {
+    const P = VPROF[opt.gender], all = speechSynthesis.getVoices().filter(v => v.lang && !NOVELTY_RE.test(v.name));
+    const want = P.male ? MALE_RE : FEMALE_RE, avoid = P.male ? FEMALE_RE : MALE_RE;
+    const fits = v => want.test(v.name + ' ' + v.voiceURI) && !(P.male && /female/i.test(v.name));
+    const rank = v => { const n = (v.name + ' ' + v.voiceURI).toLowerCase(), i = P.prefer.findIndex(x => n.includes(x));
+      return (i < 0 ? 50 : i) - (/enhanced|premium|neural|natural/i.test(n) ? 30 : 0) - (v.localService ? 1 : 0); };
+    const us = v => /^en-us/.test(vlang(v));
+    const pool = all.filter(v => fits(v) && us(v)).sort((a, b) => rank(a) - rank(b));
+    let v = pool[0] || all.filter(fits).sort((a, b) => rank(a) - rank(b))[0];
+    voiceFallback = !v;
+    voice = v || all.filter(x => us(x) && !avoid.test(x.name)).sort((a, b) => rank(a) - rank(b))[0] || all.find(x => /^en/.test(vlang(x))) || null;
+  } catch {}
 }
-// Spanish voices would read "45" as "cuarenta y cinco", so spell numbers out in English for them
-const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
-const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
-const words = n => n < 20 ? ONES[n] : n < 100 ? TENS[Math.floor(n / 10)] + (n % 10 ? ' ' + ONES[n % 10] : '') : String(n);
 if ('speechSynthesis' in window) { pickVoice(); try { speechSynthesis.onvoiceschanged = pickVoice; } catch {} }
 function say(text, test) {
   if (!opt.voice && !test) return;
   if (!('speechSynthesis' in window)) { if (test) showErr('This browser can’t speak. Open the page in Safari (not inside another app’s preview).'); return; }
-  const P = VPROF[opt.voiceId], shift = P.pitch * (P.male ? 0.75 : 1.15);
-  if (P.spanish && voice && !voiceFallback) text = text.replace(/\d+/g, d => words(+d));
+  const shift = opt.gender === 'male' ? 0.85 : 1.1;
   // useChosen=false falls back to the phone's default voice, pitched toward the chosen type
   const make = useChosen => {
     const u = new SpeechSynthesisUtterance(text);
-    u.rate = P.rate; u.volume = 1; u.lang = 'en-US';
+    u.rate = 1; u.volume = 1; u.lang = 'en-US';
     u.pitch = shift;
-    if (useChosen && voice) try { u.voice = voice; u.lang = voice.lang; u.pitch = voiceFallback ? shift : P.pitch; } catch { voiceBroken = true; }
+    if (useChosen && voice) try { u.voice = voice; u.lang = voice.lang; u.pitch = voiceFallback ? shift : 1; } catch { voiceBroken = true; }
     return u;
   };
   const tried = useChosen => `Voice tried: ${useChosen && voice ? voice.name : 'iPhone default'} (${speechSynthesis.getVoices().length} voices on this phone).`;
@@ -646,7 +591,7 @@ function say(text, test) {
 
 /* ---------- drive logging (opt-in via the Terms screen; sends to a private Google Sheet) ----------
    Paste the Google Apps Script web-app URL between the quotes below. Empty = logging off. */
-const LOG_ENDPOINT = '';
+const LOG_ENDPOINT = 'https://script.google.com/macros/s/AKfycbz0ZaS8fxOqS_21bt5EQfrYhTcPagBeCG56Rey0vFx9-5XNfE55ZdXmmOGOA9BBco7OtQ/exec';
 const deviceId = (() => { try { let d = localStorage.getItem('slp-did'); if (!d) { d = (crypto.randomUUID ? crypto.randomUUID() : 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2)); localStorage.setItem('slp-did', d); } return d; } catch { return 'anon'; } })();
 let logBuf = [], lastLogT = 0, lastLoggedLimit = '__init', flushTimer = null;
 function logFix(pos, mph, m, limit, acc) {
@@ -711,18 +656,22 @@ function onFix(p) {
     if (limit != null) say(line('limit', { n: limit }));
   }
 
-  // heads-up before a change
+  // heads-up before a change — announce at the lead point, then count the distance down out loud as it closes
   const ah = m && announced != null ? lookAhead(m, pos) : null;
   const lead = LEADS[opt.lead];
   $('ahead').classList.toggle('show', !!ah);
   if (ah) {
     $('aLim').textContent = ah.limit; $('aDist').textContent = shownDist(ah.dist);
     const trig = lead.m ?? (lead.s ? Math.max(100, (mph ?? 0) * 0.44704 * lead.s) : -1);
-    if (ah.dist <= trig && warnedAhead !== ah.id) {
-      warnedAhead = ah.id;
-      say(line('heads', { n: ah.limit, dir: ah.limit < announced ? 'drops' : 'rises', dist: spokenDist(ah.dist) }));
+    if (trig > 0) {
+      if (cdId !== ah.id) { cdId = ah.id; cdIdx = -1; cdMarks = [805, 402, 152, 61].filter(v => v <= trig); }   // half mi, quarter mi, 500 ft, 200 ft
+      const crossed = cdMarks.filter(v => ah.dist <= v).length;      // clean milestones we've dropped below
+      if (crossed - 1 > cdIdx) {
+        cdIdx = crossed - 1; warnedAhead = ah.id;
+        say(line('heads', { n: ah.limit, dir: ah.limit < announced ? 'drops' : 'rises', dist: spokenDist(cdMarks[cdIdx]) }));
+      }
     }
-  }
+  } else { cdId = null; }
 
   // speeding tiers; a tier must hold for two fixes in a row so one GPS glitch can't set off the alarm
   const by = announced != null && mph != null ? Math.round(mph) - announced : 0;
@@ -782,6 +731,8 @@ async function start() {
   setStatus('warn', 'Getting GPS fix…'); $('road').textContent = 'Locating…';
 }
 function stop() {
+  const wasRunning = watchId != null;
+  if (wasRunning) say('Speed limit alerts off');
   if (watchId != null) navigator.geolocation.clearWatch(watchId);
   watchId = null; announced = null; warnedAhead = null; $('ahead').classList.remove('show'); pending = null; curWay = null; carry = null;
   try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
@@ -808,9 +759,7 @@ function paint() {
   tog('tLead', opt.lead > 0, LEADS[opt.lead].t);
   tog('tPhotos', opt.photos, opt.photos ? 'On' : 'Off');
   $('qPhotos').setAttribute('aria-pressed', opt.photos); $('qPhotos').setAttribute('aria-label', opt.photos ? 'Hide gallery' : 'Show gallery');
-  for (const b of document.querySelectorAll('#voices .chip')) b.setAttribute('aria-pressed', b.dataset.v === opt.voiceId);
-  for (const b of document.querySelectorAll('#tones button')) b.setAttribute('aria-pressed', b.dataset.t === opt.tone);
-  $('toneHint').textContent = { clean: 'Normal, professional announcements.', funny: 'Calls you names when you speed or don’t slow down.', salty: 'Street slang, kept short.' }[opt.tone];
+  for (const b of document.querySelectorAll('#gender button')) b.setAttribute('aria-pressed', b.dataset.g === opt.gender);
   $('gallery').querySelector('i').textContent = photoKeys.length;
   $('gCount').textContent = photoKeys.length ? `${photoKeys.length} photo${photoKeys.length > 1 ? 's' : ''} saved on this phone. They show inside the sign while you drive.` : 'No photos yet.';
 }
@@ -822,8 +771,7 @@ $('go').addEventListener('click', () => watchId == null ? start() : stop());
 $('tVoice').addEventListener('click', () => { opt.voice = !opt.voice; save(); paint(); });
 $('tWarn').addEventListener('click', () => { opt.warn = !opt.warn; save(); paint(); });
 $('tLead').addEventListener('click', () => { opt.lead = (opt.lead + 1) % LEADS.length; save(); paint(); });
-for (const b of document.querySelectorAll('#voices .chip')) b.addEventListener('click', () => { opt.voiceId = b.dataset.v; save(); paint(); pickVoice(); sample(); });   // preview right away
-for (const b of document.querySelectorAll('#tones button')) b.addEventListener('click', () => { opt.tone = b.dataset.t; save(); paint(); sample(); });
+for (const b of document.querySelectorAll('#gender button')) b.addEventListener('click', () => { opt.gender = b.dataset.g; save(); paint(); pickVoice(); sample(); });   // preview right away
 $('test').addEventListener('click', sample);
 $('openSet').addEventListener('click', () => $('sheet').showModal());
 $('closeSet').addEventListener('click', () => $('sheet').close());
