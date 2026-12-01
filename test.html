@@ -167,6 +167,13 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
 #tos .tos-box b{color:#fff}
 #tos button{background:linear-gradient(180deg,#ffc04d,var(--amber));color:#1a1203;border:0;min-height:60px;
   font-size:19px;border-radius:20px;padding:0 28px;max-width:48ch;width:100%}
+.trig{background:var(--card);border:1px solid var(--edge);border-radius:16px;padding:12px 14px;margin-top:10px;display:grid;gap:14px}
+.trig-row{display:grid;gap:8px}
+.trig-row>span{font-weight:700;font-size:14px}
+.trig label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;font-size:13px;color:var(--dim)}
+.trig em{font-style:normal;white-space:nowrap}
+.trig em b{color:var(--ink);font-size:15px}
+.trig input[type=range]{width:100%;accent-color:var(--amber);height:26px}
 </style>
 </head>
 <body>
@@ -225,8 +232,19 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
   <div class="group"><h3>Alerts</h3>
     <div class="list">
       <button class="toggle" id="tWarn" aria-pressed="false">Speeding alerts <i>Off</i></button>
-      <button class="toggle" id="tLead" aria-pressed="true">Heads-up before changes <i>20 s</i></button>
+      <button class="toggle" id="tLead" aria-pressed="true">Heads-up before changes <i>On</i></button>
     </div>
+    <div class="trig">
+      <div class="trig-row"><span>Warning trigger</span>
+        <label><input type="range" id="warnSec" min="0" max="10" step="1"><em><b id="warnSecV">5</b> sec</em></label>
+        <label><input type="range" id="warnMph" min="0" max="15" step="1"><em><b id="warnMphV">6</b> mph over</em></label>
+      </div>
+      <div class="trig-row"><span>Alarm trigger</span>
+        <label><input type="range" id="alarmSec" min="0" max="10" step="1"><em><b id="alarmSecV">5</b> sec</em></label>
+        <label><input type="range" id="alarmMph" min="0" max="15" step="1"><em><b id="alarmMphV">11</b> mph over</em></label>
+      </div>
+    </div>
+    <p class="hint">A warning or alarm fires after you&rsquo;ve held that many mph over the limit for that many seconds.</p>
   </div>
 
   <div class="group"><h3>Photos in the sign</h3>
@@ -259,7 +277,7 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
 {
 const $ = id => document.getElementById(id);
 // Bump this with every change so you can tell at a glance which version a phone is running.
-const APP_VERSION = 'v2.1 · build 2026-11-30.10';
+const APP_VERSION = 'v2.2 · build 2026-11-30.11';
 // Public map servers. overpass-api.de now turns away many browsers (error 406), so there are several backups.
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -275,22 +293,21 @@ let mode = 'town', loadedMode = null;
 let carry = null;                                                    // last known limit on this road, for segments OSM left untagged
 
 const store = (() => { try { return JSON.parse(localStorage.getItem('slp') || '{}'); } catch { return {}; } })();
-const LEADS = [{ t: 'Off' }, { t: '10 s', s: 10 }, { t: '20 s', s: 20 }, { t: '30 s', s: 30 }, { t: '500 ft', m: 152 }, { t: '1000 ft', m: 305 }, { t: '¼ mi', m: 402 }, { t: '½ mi', m: 805 }];
 const LOOKAHEAD = 1300;
-const opt = { voice: store.voice ?? true, warn: store.warn ?? false, lead: store.lead ?? 2, photos: store.photos ?? true,
-  gender: store.gender === 'male' ? 'male' : 'female' };
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const opt = { voice: store.voice ?? true, warn: store.warn ?? false, photos: store.photos ?? true,
+  gender: store.gender === 'male' ? 'male' : 'female',
+  lead: store.lead === false || store.lead === 0 ? false : true,
+  warnSec: clamp(store.warnSec ?? 5, 0, 10), warnMph: clamp(store.warnMph ?? 6, 0, 15),
+  alarmSec: clamp(store.alarmSec ?? 5, 0, 10), alarmMph: clamp(store.alarmMph ?? 11, 0, 15) };
 
 /* ---------- what the voice says (professional, built-in voice) ---------- */
 const CLEAN = {
-  start: () => 'Speed limit alerts on',
+  start: () => 'System Activated. Drive safely.',
   demo: () => 'Demo drive starting',
-  test: () => 'Speed limit 45. Voice is working.',
-  limit: a => `Speed limit ${a.n}`,
-  heads: a => `Heads up. Speed limit ${a.dir} to ${a.n} in ${a.dist}`,
-  slow: () => 'Speed limit drops ahead, and you aren’t slowing down!',
-  t1: a => `Slow down. Limit is ${a.n}.`,
-  t2: a => `Slow down now. You are ${a.by} over the limit of ${a.n}.`,
-  t3: a => `Slow down now! You are ${a.by} miles per hour over the limit.`
+  test: () => 'Limit 45. Voice is working.',
+  limit: a => `Limit ${a.n}`,
+  slow: () => 'Limit drops ahead, and you aren’t slowing down!'
 };
 function line(ev, a = {}) { return (CLEAN[ev] || CLEAN.limit)(a); }
 const save = () => { try { localStorage.setItem('slp', JSON.stringify(opt)); } catch {} };
@@ -298,10 +315,9 @@ const save = () => { try { localStorage.setItem('slp', JSON.stringify(opt)); } c
 let changeUntil = 0;
 let watchId = null, wakeLock = null, ways = [], center = null, fetching = false;
 let nodes = new Map(), warnedAhead = null;
-let cdId = null, cdIdx = -1, cdMarks = [];
+let cd = null;
 let last = null, heading = null, curWay = null, announced = null, pending = null, pendingCount = 0, lastWarn = 0;
-let tier = 0, tierCand = 0, tierCount = 0;                           // speeding tier: 0 ok, 1 = 5–8 over, 2 = 9–12 over, 3 = 13+ over
-const TIER_REPEAT = [0, 30000, 15000, 20000];                        // how often each tier repeats its alert (ms); 13+ has ~6 s of siren first
+let spLevel = 0, warnSince = 0, alarmSince = 0;                      // 0 ok, 1 warning, 2 alarm; *Since = when speeding began (ms)
 let notSlowId = null;
 
 /* ---------- geometry ---------- */
@@ -521,6 +537,8 @@ function spokenDist(m) {
   return q === 0.25 ? 'a quarter mile' : q === 0.5 ? 'half a mile' : q === 0.75 ? 'three quarters of a mile' : `${q} miles`;
 }
 const shownDist = m => m < 241 ? `in ${Math.round(m * 3.28084 / 50) * 50} ft` : `in ${(m / 1609.344).toFixed(1)} mi`;
+const roundFeet = f => f >= 150 ? Math.round(f / 50) * 50 : Math.max(25, Math.round(f / 25) * 25);
+const shownFeet = m => 'in ' + roundFeet(m * 3.28084) + ' ft';
 
 /* ---------- voice ---------- */
 // Browsers don't report a voice's gender, so match on the known voice names for iPhone, Android, Windows, Mac and Chrome.
@@ -651,37 +669,47 @@ function onFix(p) {
   // require two fixes in a row before announcing a change
   if (limit === pending) pendingCount++; else { pending = limit; pendingCount = 1; }
   if (pendingCount >= 2 && limit !== announced) {
+    const arrival = cd && cd.toLimit === limit;              // a countdown was leading to this change
     announced = limit; changeUntil = Date.now() + 6000;
     showLimit(limit);
-    if (limit != null) say(line('limit', { n: limit }));
+    if (limit != null) say(arrival ? `New limit ${limit}` : line('limit', { n: limit }));
+    cd = null;
   }
 
-  // heads-up before a change — announce at the lead point, then count the distance down out loud as it closes
+  // heads-up before a change — "Limit goes to X in Y feet", counting the feet down as it closes (as many as speed allows), then "New limit X" on arrival
   const ah = m && announced != null ? lookAhead(m, pos) : null;
-  const lead = LEADS[opt.lead];
   $('ahead').classList.toggle('show', !!ah);
   if (ah) {
-    $('aLim').textContent = ah.limit; $('aDist').textContent = shownDist(ah.dist);
-    const trig = lead.m ?? (lead.s ? Math.max(100, (mph ?? 0) * 0.44704 * lead.s) : -1);
-    if (trig > 0) {
-      if (cdId !== ah.id) { cdId = ah.id; cdIdx = -1; cdMarks = [805, 402, 152, 61].filter(v => v <= trig); }   // half mi, quarter mi, 500 ft, 200 ft
-      const crossed = cdMarks.filter(v => ah.dist <= v).length;      // clean milestones we've dropped below
-      if (crossed - 1 > cdIdx) {
-        cdIdx = crossed - 1; warnedAhead = ah.id;
-        say(line('heads', { n: ah.limit, dir: ah.limit < announced ? 'drops' : 'rises', dist: spokenDist(cdMarks[cdIdx]) }));
+    $('aLim').textContent = ah.limit; $('aDist').textContent = shownFeet(ah.dist);
+    if (opt.lead) {
+      const feet = ah.dist * 3.28084, fps = Math.max((mph ?? 0) * 1.46667, 1);
+      if (!cd || cd.id !== ah.id) {
+        if (feet <= Math.min(1000, Math.max(300, fps * 8))) cd = { id: ah.id, toLimit: ah.limit, lastFt: null, lastT: 0 };   // open with ~8 s of room, speed-aware
+      }
+      if (cd && cd.id === ah.id) {
+        const now = Date.now(), first = cd.lastFt == null;
+        if ((first || (feet <= cd.lastFt * 0.55 && now - cd.lastT >= 2500)) && feet >= 60) {
+          cd.lastFt = feet; cd.lastT = now; warnedAhead = ah.id;
+          say(`Limit goes to ${ah.limit} in ${roundFeet(feet)} feet`);
+        }
       }
     }
-  } else { cdId = null; }
+  } else if (cd && (!cd.lastT || Date.now() - cd.lastT > 7000)) {
+    cd = null;
+  }
 
-  // speeding tiers; a tier must hold for two fixes in a row so one GPS glitch can't set off the alarm
+  // sustained speeding → warning, then alarm, each after you've held that many mph over for that many seconds
   const by = announced != null && mph != null ? Math.round(mph) - announced : 0;
-  const raw = by >= 13 ? 3 : by >= 9 ? 2 : by >= 5 ? 1 : 0;
-  if (raw === tierCand) tierCount++; else { tierCand = raw; tierCount = 1; }
-  const prevTier = tier;
-  if (tierCount >= 2) tier = tierCand;
-  for (const k of [1, 2, 3]) { $('speed').classList.toggle('t' + k, tier === k); $('ring').classList.toggle('t' + k, tier === k); $('sign').classList.toggle('t' + k, opt.warn && tier === k); }
-  document.body.classList.toggle('alarm', opt.warn && tier === 3);
-  if (opt.warn && tier > 0 && (tier > prevTier || Date.now() - lastWarn > TIER_REPEAT[tier])) { lastWarn = Date.now(); speedAlert(tier, by); }
+  const nowSp = Date.now();
+  if (by >= opt.warnMph) { if (!warnSince) warnSince = nowSp; } else warnSince = 0;
+  if (by >= opt.alarmMph) { if (!alarmSince) alarmSince = nowSp; } else alarmSince = 0;
+  const warnOn = opt.warn && warnSince && nowSp - warnSince >= opt.warnSec * 1000;
+  const alarmOn = opt.warn && alarmSince && nowSp - alarmSince >= opt.alarmSec * 1000;
+  const level = alarmOn ? 2 : warnOn ? 1 : 0;
+  const prevLevel = spLevel; spLevel = level;
+  for (const k of [1, 2, 3]) { const on = (k === 1 && level === 1) || (k === 3 && level === 2); $('speed').classList.toggle('t' + k, on); $('ring').classList.toggle('t' + k, on); $('sign').classList.toggle('t' + k, opt.warn && on); }
+  document.body.classList.toggle('alarm', level === 2);
+  if (level > 0 && (level > prevLevel || nowSp - lastWarn > (level === 2 ? 15000 : 30000))) { lastWarn = nowSp; speedAlert(level, by); }
 
   // limit drops ahead and you're still well above it ~8 seconds before the change
   const notSlowing = opt.warn && ah && ah.limit < announced && mph != null && mph > ah.limit + 5 && ah.dist <= Math.max(120, mph * 0.44704 * 8);
@@ -691,17 +719,16 @@ function onFix(p) {
     setTimeout(() => say(line('slow', { n: ah.limit })), chime([[0, 988, 0.3], [0.12, 740, 0.5]], 0.5) + 80);
   }
 
-  // photos (if any) fill the sign; otherwise the Stealth Pilot logo does. the limit shows in the corner sign either way.
-  const showPhotos = opt.photos && photoKeys.length > 0 && announced != null && mph != null;
+  // while running, photos (if any) fill the sign, otherwise the logo; the limit shows in the corner sign either way
+  const showPhotos = opt.photos && photoKeys.length > 0 && (watchId != null || demoTimer);
   setGallery(showPhotos);
   $('sign').classList.toggle('logo', !showPhotos);
   $('gLim').textContent = announced ?? '--';
-  if (opt.warn && tier === 3) showMsg('t3', 'Slow down now', announced, `${by} mph over`);
-  else if (opt.warn && tier === 2) showMsg('t2', 'Slow down', announced, `${by} mph over`);
-  else if (opt.warn && tier === 1) showMsg('t1', 'Ease off', announced, `${by} mph over`);
-  else if (Date.now() < changeUntil) showMsg('limit', 'Speed limit', announced);
-  else if (notSlowing) showMsg('t2', 'Slow down', ah.limit, `Limit drops ${shownDist(ah.dist)}`);
-  else if (ah && warnedAhead === ah.id) showMsg('amber', `${ah.limit < announced ? 'Drops' : 'Rises'} to ${ah.limit}`, shownDist(ah.dist).replace('in ', ''));
+  if (opt.warn && level === 2) showMsg('t3', 'Slow down now', announced, `${by} mph over`);
+  else if (opt.warn && level === 1) showMsg('t1', 'Slow down', announced, `${by} mph over`);
+  else if (Date.now() < changeUntil) showMsg('limit', 'Limit', announced);
+  else if (notSlowing) showMsg('t2', 'Slow down', ah.limit, `Limit drops ${shownFeet(ah.dist)}`);
+  else if (ah && warnedAhead === ah.id) showMsg('amber', `${ah.limit < announced ? 'Drops' : 'Rises'} to ${ah.limit}`, shownFeet(ah.dist).replace('in ', ''));
   else showMsg(null);
 
   logFix(pos, mph, m, announced, p.coords.accuracy);
@@ -728,17 +755,18 @@ async function start() {
   await keepAwake();
   if (LOG_ENDPOINT) { clearInterval(flushTimer); flushTimer = setInterval(() => flushLog(), 30000); }
   $('go').textContent = 'Stop'; $('go').classList.add('on');
+  if (opt.photos && photoKeys.length) { $('sign').classList.remove('logo'); setGallery(true); }   // activate the gallery on start
   setStatus('warn', 'Getting GPS fix…'); $('road').textContent = 'Locating…';
 }
 function stop() {
   const wasRunning = watchId != null;
-  if (wasRunning) say('Speed limit alerts off');
+  if (wasRunning) say('System Deactivated.');
   if (watchId != null) navigator.geolocation.clearWatch(watchId);
   watchId = null; announced = null; warnedAhead = null; $('ahead').classList.remove('show'); pending = null; curWay = null; carry = null;
   try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
   clearInterval(flushTimer); flushTimer = null; flushLog(true);
   $('go').textContent = 'Start'; $('go').classList.remove('on');
-  setGallery(false); showMsg(null); tier = tierCand = tierCount = 0; document.body.classList.remove('alarm');
+  setGallery(false); showMsg(null); spLevel = warnSince = alarmSince = 0; cd = null; document.body.classList.remove('alarm');
   for (const k of [1, 2, 3]) { $('speed').classList.remove('t' + k); $('ring').classList.remove('t' + k); $('sign').classList.remove('t' + k); }
   $('ring').style.setProperty('--p', 0);
   showLimit(null); $('sign').classList.add('logo'); $('road').textContent = 'Stopped'; setStatus('', 'Tap Start when the phone is mounted.');
@@ -756,10 +784,11 @@ function paint() {
   const tog = (id, on, text) => { $(id).setAttribute('aria-pressed', on); $(id).querySelector('i').textContent = text; };
   tog('tVoice', opt.voice, opt.voice ? 'On' : 'Off');
   tog('tWarn', opt.warn, opt.warn ? 'On' : 'Off');
-  tog('tLead', opt.lead > 0, LEADS[opt.lead].t);
+  tog('tLead', opt.lead, opt.lead ? 'On' : 'Off');
   tog('tPhotos', opt.photos, opt.photos ? 'On' : 'Off');
   $('qPhotos').setAttribute('aria-pressed', opt.photos); $('qPhotos').setAttribute('aria-label', opt.photos ? 'Hide gallery' : 'Show gallery');
   for (const b of document.querySelectorAll('#gender button')) b.setAttribute('aria-pressed', b.dataset.g === opt.gender);
+  for (const [id, v] of [['warnSec', opt.warnSec], ['warnMph', opt.warnMph], ['alarmSec', opt.alarmSec], ['alarmMph', opt.alarmMph]]) { $(id).value = v; $(id + 'V').textContent = v; }
   $('gallery').querySelector('i').textContent = photoKeys.length;
   $('gCount').textContent = photoKeys.length ? `${photoKeys.length} photo${photoKeys.length > 1 ? 's' : ''} saved on this phone. They show inside the sign while you drive.` : 'No photos yet.';
 }
@@ -770,7 +799,8 @@ $('qPhotos').addEventListener('click', togglePhotos);   // one tap from the driv
 $('go').addEventListener('click', () => watchId == null ? start() : stop());
 $('tVoice').addEventListener('click', () => { opt.voice = !opt.voice; save(); paint(); });
 $('tWarn').addEventListener('click', () => { opt.warn = !opt.warn; save(); paint(); });
-$('tLead').addEventListener('click', () => { opt.lead = (opt.lead + 1) % LEADS.length; save(); paint(); });
+$('tLead').addEventListener('click', () => { opt.lead = !opt.lead; save(); paint(); });
+for (const id of ['warnSec', 'warnMph', 'alarmSec', 'alarmMph']) $(id).addEventListener('input', () => { opt[id] = +$(id).value; $(id + 'V').textContent = opt[id]; save(); });
 for (const b of document.querySelectorAll('#gender button')) b.addEventListener('click', () => { opt.gender = b.dataset.g; save(); paint(); pickVoice(); sample(); });   // preview right away
 $('test').addEventListener('click', sample);
 $('openSet').addEventListener('click', () => $('sheet').showModal());
@@ -794,10 +824,10 @@ function startDemo() {
   nodes = new Map();
   for (const w of ways) w.pts.forEach((p, idx) => { const k = key(p); (nodes.get(k) || nodes.set(k, []).get(k)).push({ w, idx }); });
   setRoads(ways, demoPt(500)[0], demoPt(500)[1]); fetching = false;
-  announced = null; pending = null; warnedAhead = null; curWay = null; last = null; heading = 0; lastWarn = 0;
+  announced = null; pending = null; warnedAhead = null; curWay = null; last = null; heading = 0; lastWarn = 0; cd = null; spLevel = warnSince = alarmSince = 0;
   $('demo').firstChild.textContent = 'Stop demo '; $('go').disabled = true;
   say(line('demo')); unlockAudio();
-  tier = tierCand = tierCount = 0;
+  spLevel = warnSince = alarmSince = 0;
   let y = -400, t = 0;
   demoTimer = setInterval(() => {
     // 35 zone → 45 zone → 6 over → 10 over → 15 over → back to 45, limit drops to 30 ahead but you don't slow → 15 over
@@ -922,10 +952,12 @@ const ALERTS = {
   3: { notes: [0, 0.48, 0.96].flatMap(b => [[b, 1319, 0.3], [b + 0.11, 1047, 0.3], [b + 0.22, 784, 0.45]]), vol: 0.55, buzz: [90, 60, 90, 60, 160] }  // quick triple cascade
 };
 function speedAlert(level, by) {
-  const a = ALERTS[level];
+  const a = ALERTS[level === 2 ? 3 : 1];
   buzz(a.buzz);
   const ms = chime(a.notes, a.vol);
-  setTimeout(() => say(line('t' + level, { n: announced, by })), ms + 80);
+  const words = level === 2 ? `Slow down now! You are ${by} miles per hour over the limit.`
+                            : `Slow down. You are ${by} over the limit of ${announced}.`;
+  setTimeout(() => say(words), ms + 80);
 }
 
 /* add from the iPhone photo library */
