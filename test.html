@@ -198,8 +198,8 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
 .sign{border-radius:9px;padding:0;box-shadow:0 16px 44px #0008}
 .sign-in{margin:3%;border:5px solid #000;border-radius:10px;padding:8% 8% 9%;justify-content:space-between}
 .sign small{font-size:clamp(16px,6.2vw,30px);color:#000;letter-spacing:.01em;line-height:1}
-.sign b{font-size:min(33vw,22vh);color:#111}
-.sign.unknown b{color:#c3c8ce}
+.sign-in>b{font-size:min(33vw,22vh)}
+.sign.unknown>.sign-in>b{color:#c3c8ce}
 .mini div{width:56px}
 .dash{flex-direction:column;align-items:stretch;gap:12px}
 .gauges{display:flex;justify-content:space-between;gap:8px}
@@ -333,7 +333,7 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
 {
 const $ = id => document.getElementById(id);
 // Bump this with every change so you can tell at a glance which version a phone is running.
-const APP_VERSION = 'v2.2 · build 2026-12-01.14';
+const APP_VERSION = 'v2.2 · build 2026-12-01.15';
 // Public map servers. overpass-api.de now turns away many browsers (error 406), so there are several backups.
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
