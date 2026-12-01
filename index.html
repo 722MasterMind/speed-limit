@@ -193,6 +193,30 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
 #rpBar{height:6px;border-radius:3px;background:#1b2140;overflow:hidden}
 #rpFill{height:100%;width:0;border-radius:3px;background:#ffc24d;transition:width .8s ease}
 #rpStats{display:flex;justify-content:space-between;gap:8px;font-size:clamp(9px,2.3vw,11px);color:#6a74a0;white-space:nowrap}
+
+/* ---- standard R2-1 sign + three-gauge dashboard (build .14) ---- */
+.sign{border-radius:9px;padding:0;box-shadow:0 16px 44px #0008}
+.sign-in{margin:3%;border:5px solid #000;border-radius:10px;padding:8% 8% 9%;justify-content:space-between}
+.sign small{font-size:clamp(16px,6.2vw,30px);color:#000;letter-spacing:.01em;line-height:1}
+.sign b{font-size:min(33vw,22vh);color:#111}
+.sign.unknown b{color:#c3c8ce}
+.mini div{width:56px}
+.dash{flex-direction:column;align-items:stretch;gap:12px}
+.gauges{display:flex;justify-content:space-between;gap:8px}
+.gcol{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.glabel{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}
+.gcol.ga .glabel{color:#7cc0ff}.gcol.gw .glabel{color:#ff8a8e}
+.ring{width:min(104px,27vw);height:min(104px,27vw)}
+.ring::before{width:84%;height:84%}
+.ring.rAlert{--c:#4aa3ff}.ring.rWarn{--c:#ff5a5f}
+.ring.trip{animation:gpulse .9s ease-in-out infinite}
+@keyframes gpulse{50%{filter:brightness(1.4)}}
+.speed{font-size:clamp(24px,7vw,34px)}
+.gTrig{grid-area:1/1;z-index:1;text-align:center;font-weight:800;font-size:clamp(17px,5.2vw,23px);line-height:1;font-variant-numeric:tabular-nums}
+.gcol.ga .gTrig{color:#9fccff}.gcol.gw .gTrig{color:#ff9a9e}
+.gTrig span{display:block;font-size:10px;color:var(--dim);font-weight:600;letter-spacing:.03em;margin-top:3px}
+#rpBadge.drop{animation:bdrop .5s ease 0s 3}
+@keyframes bdrop{50%{filter:drop-shadow(0 0 12px rgba(255,80,80,.95));transform:translateY(2px)}}
 </style>
 </head>
 <body>
@@ -229,7 +253,11 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
     </div></div></div>
 
   <div class="card dash">
-    <div class="ring" id="ring"><div class="speed" id="speed">--<span>mph</span></div></div>
+    <div class="gauges">
+      <div class="gcol"><div class="ring" id="ring"><div class="speed" id="speed">--<span>mph</span></div></div><div class="glabel">Speed</div></div>
+      <div class="gcol ga"><div class="ring rAlert" id="ringA"><div class="gTrig" id="alertTrig">+6<span>5s</span></div></div><div class="glabel">Alert</div></div>
+      <div class="gcol gw"><div class="ring rWarn" id="ringW"><div class="gTrig" id="warnTrig">+11<span>5s</span></div></div><div class="glabel">Warning</div></div>
+    </div>
     <div class="where">
       <div class="road" id="road">Not started</div>
       <div class="status"><span class="dot" id="dot"></span><span id="status">Tap Start when the phone is mounted.</span></div>
@@ -263,11 +291,11 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
       <button class="toggle" id="tLead" aria-pressed="true">Heads-up before changes <i>On</i></button>
     </div>
     <div class="trig">
-      <div class="trig-row"><span>Warning trigger</span>
+      <div class="trig-row"><span>Alert trigger</span>
         <label><input type="range" id="warnSec" min="0" max="10" step="1"><em><b id="warnSecV">5</b> sec</em></label>
         <label><input type="range" id="warnMph" min="0" max="15" step="1"><em><b id="warnMphV">6</b> mph over</em></label>
       </div>
-      <div class="trig-row"><span>Alarm trigger</span>
+      <div class="trig-row"><span>Warning trigger</span>
         <label><input type="range" id="alarmSec" min="0" max="10" step="1"><em><b id="alarmSecV">5</b> sec</em></label>
         <label><input type="range" id="alarmMph" min="0" max="15" step="1"><em><b id="alarmMphV">11</b> mph over</em></label>
       </div>
@@ -305,7 +333,7 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
 {
 const $ = id => document.getElementById(id);
 // Bump this with every change so you can tell at a glance which version a phone is running.
-const APP_VERSION = 'v2.2 · build 2026-12-01.13';
+const APP_VERSION = 'v2.2 · build 2026-12-01.14';
 // Public map servers. overpass-api.de now turns away many browsers (error 406), so there are several backups.
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -345,7 +373,7 @@ let watchId = null, wakeLock = null, ways = [], center = null, fetching = false;
 let nodes = new Map(), warnedAhead = null;
 let cd = null;
 let last = null, heading = null, curWay = null, announced = null, pending = null, pendingCount = 0, lastWarn = 0;
-let spLevel = 0, warnSince = 0, alarmSince = 0;                      // 0 ok, 1 warning, 2 alarm; *Since = when speeding began (ms)
+let spLevel = 0, warnSince = 0, alarmSince = 0, warnEpisode = false, lastStrike = 0;                      // 0 ok, 1 warning, 2 alarm; *Since = when speeding began (ms)
 let notSlowId = null;
 
 /* ---------- geometry ---------- */
@@ -726,18 +754,23 @@ function onFix(p) {
     cd = null;
   }
 
-  // sustained speeding → warning, then alarm, each after you've held that many mph over for that many seconds
+  // over the limit -> ALERT (lesser, blue) then WARNING (greater, red). warn* = alert trigger, alarm* = warning trigger
   const by = announced != null && mph != null ? Math.round(mph) - announced : 0;
   const nowSp = Date.now();
   if (by >= opt.warnMph) { if (!warnSince) warnSince = nowSp; } else warnSince = 0;
   if (by >= opt.alarmMph) { if (!alarmSince) alarmSince = nowSp; } else alarmSince = 0;
-  const warnOn = opt.warn && warnSince && nowSp - warnSince >= opt.warnSec * 1000;
-  const alarmOn = opt.warn && alarmSince && nowSp - alarmSince >= opt.alarmSec * 1000;
-  const level = alarmOn ? 2 : warnOn ? 1 : 0;
+  const alertTripped = warnSince && nowSp - warnSince >= opt.warnSec * 1000;
+  const warnTripped  = alarmSince && nowSp - alarmSince >= opt.alarmSec * 1000;
+  const level = warnTripped ? 2 : alertTripped ? 1 : 0;
+  $('ringA').style.setProperty('--p', trigFill(by, warnSince, nowSp, opt.warnMph, opt.warnSec));
+  $('ringW').style.setProperty('--p', trigFill(by, alarmSince, nowSp, opt.alarmMph, opt.alarmSec));
+  $('ringA').classList.toggle('trip', !!alertTripped);
+  $('ringW').classList.toggle('trip', !!warnTripped);
+  document.body.classList.toggle('alarm', !!warnTripped);
+  if (warnTripped) { if (!warnEpisode || nowSp - lastStrike > 45000) { warnEpisode = true; lastStrike = nowSp; recordStrike(); } }
+  else warnEpisode = false;
   const prevLevel = spLevel; spLevel = level;
-  for (const k of [1, 2, 3]) { const on = (k === 1 && level === 1) || (k === 3 && level === 2); $('speed').classList.toggle('t' + k, on); $('ring').classList.toggle('t' + k, on); $('sign').classList.toggle('t' + k, opt.warn && on); }
-  document.body.classList.toggle('alarm', level === 2);
-  if (level > 0 && (level > prevLevel || nowSp - lastWarn > (level === 2 ? 15000 : 30000))) { lastWarn = nowSp; speedAlert(level, by); }
+  if (opt.warn && level > 0 && (level > prevLevel || nowSp - lastWarn > (level === 2 ? 15000 : 30000))) { lastWarn = nowSp; speedAlert(level, by); }
 
   // limit drops ahead and you're still well above it ~8 seconds before the change
   const notSlowing = opt.warn && ah && ah.limit < announced && mph != null && mph > ah.limit + 5 && ah.dist <= Math.max(120, mph * 0.44704 * 8);
@@ -759,7 +792,7 @@ function onFix(p) {
   else if (ah && warnedAhead === ah.id) showMsg('amber', `${ah.limit < announced ? 'Drops' : 'Rises'} to ${ah.limit}`, shownFeet(ah.dist).replace('in ', ''));
   else showMsg(null);
 
-  tripScoreFix(pos, mph, announced);
+  tripScoreFix(pos, mph);
   logFix(pos, mph, m, announced, p.coords.accuracy);
 }
 function showLimit(v) {
@@ -799,7 +832,7 @@ function stop() {
   $('go').textContent = 'Start'; $('go').classList.remove('on');
   setGallery(false); showMsg(null); spLevel = warnSince = alarmSince = 0; cd = null; document.body.classList.remove('alarm');
   for (const k of [1, 2, 3]) { $('speed').classList.remove('t' + k); $('ring').classList.remove('t' + k); $('sign').classList.remove('t' + k); }
-  $('ring').style.setProperty('--p', 0);
+  $('ring').style.setProperty('--p', 0); $('ringA').style.setProperty('--p', 0); $('ringW').style.setProperty('--p', 0); $('ringA').classList.remove('trip'); $('ringW').classList.remove('trip'); warnEpisode = false;
   showLimit(null); $('sign').classList.add('logo'); $('road').textContent = 'Stopped'; setStatus('', 'Tap Start when the phone is mounted.');
 }
 
@@ -816,63 +849,87 @@ const RANKS = [
   { key:'pilot',   name:'Pilot',   metal:'gold',   color:'#ffca66', lo:85, hi:95 },
   { key:'ace',     name:'Ace',     metal:'ace',    color:'#9fe8ff', lo:95, hi:101 }
 ];
-const SCORE = { tol:3, wMinor:0.3, wMajor:1.0, minMiles:0.2, windowDays:90 };
-const TRIPS_KEY='slp-trips', MILES_KEY='slp-miles', STREAK_KEY='slp-streak';
+const SCORE = { minMiles:0.2, windowDays:90, strikePenalty:12, strikesPerDemotion:3 };
+const TRIPS_KEY='slp-trips', MILES_KEY='slp-miles', STRIKES_KEY='slp-strikes';
 let trip = null;
 
-function tripStart(){
-  trip = { totalM:0, gradedM:0, minorM:0, majorM:0, streakM:0, bestStreakM:0, prev:null };
-  $('rpScoreL').textContent = 'THIS TRIP';
-  $('rpScore').textContent = '--';
+// gauge fill: how close "by mph over, held since overSince" is to tripping a (mph, sec) trigger -> 0..1
+function trigFill(by, overSince, now, thMph, thSec){
+  if (thMph <= 0) return by > 0 ? 1 : 0;
+  if (by < thMph) return Math.max(0, Math.min(0.5, (by / thMph) * 0.5));   // creeping toward the mph line -> up to half
+  if (thSec <= 0) return 1;
+  return 0.5 + 0.5 * Math.min(1, (now - (overSince || now)) / (thSec * 1000));  // over the line -> charge over the seconds
 }
-function tripScoreFix(pos, mph, limit){
+
+// a WARNING (red) is a strike; only warnings carry a penalty
+function loadStrikes(){
+  try { const a = JSON.parse(localStorage.getItem(STRIKES_KEY) || '[]');
+        const cut = Date.now() - SCORE.windowDays*864e5; return a.filter(t => t >= cut); }
+  catch { return []; }
+}
+function dayKey(ts){ const d = new Date(ts); return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); }
+function strikesToday(list){ const k = dayKey(Date.now()); return (list||loadStrikes()).filter(t => dayKey(t) === k).length; }
+function demotionDays(list){   // distinct days in the 90-day window with 3+ strikes
+  const by = {}; for (const t of (list||loadStrikes())) by[dayKey(t)] = (by[dayKey(t)]||0)+1;
+  return Object.values(by).filter(n => n >= SCORE.strikesPerDemotion).length;
+}
+function recordStrike(){
+  if (!trip) return;                       // real drives only, not the demo
+  trip.strikes++;
+  let list = loadStrikes(); const beforeDemo = demotionDays(list);
+  list.push(Date.now()); try { localStorage.setItem(STRIKES_KEY, JSON.stringify(list.slice(-500))); } catch {}
+  if (strikesToday(list) === SCORE.strikesPerDemotion && demotionDays(list) > beforeDemo) {
+    try { buzz([120,80,120,80,240]); } catch {}
+    say('Warning. Three strikes today. You dropped a rank.');
+    const b = $('rpBadge'); b.classList.add('drop'); setTimeout(() => b.classList.remove('drop'), 2600);
+  }
+  renderRank();
+}
+
+function tripStart(){
+  trip = { totalM:0, prev:null, strikes:0 };
+  $('rpScoreL').textContent = 'THIS TRIP'; $('rpScore').textContent = '100';
+}
+function tripScoreFix(pos, mph){
   if (!trip) return;
   if (trip.prev){
-    const seg = meters(trip.prev, pos);                 // metres since last fix
-    if (seg > 0 && seg < 400 && mph != null && mph > 3){
-      const miles = seg / 1609.344;
-      trip.totalM += miles;
-      if (limit != null){
-        const over = Math.round(mph) - limit;
-        trip.gradedM += miles;
-        if (over < SCORE.tol){ trip.streakM += miles; if (trip.streakM > trip.bestStreakM) trip.bestStreakM = trip.streakM; }
-        else { trip.streakM = 0; if (over >= opt.alarmMph) trip.majorM += miles; else trip.minorM += miles; }
-      }
-    }
+    const seg = meters(trip.prev, pos);
+    if (seg > 0 && seg < 400 && mph != null && mph > 3) trip.totalM += seg / 1609.344;
   }
   trip.prev = pos;
-  const live = tripScoreNow();
-  if (live != null) $('rpScore').textContent = live;
+  const live = tripScoreNow(); if (live != null) $('rpScore').textContent = live;
 }
 function tripScoreNow(){
-  if (!trip || trip.gradedM < 0.01) return null;
-  const pen = (trip.minorM*SCORE.wMinor + trip.majorM*SCORE.wMajor) / trip.gradedM;
-  return Math.max(0, Math.min(100, Math.round(100*(1 - pen))));
+  if (!trip) return null;
+  return Math.max(0, Math.min(100, 100 - SCORE.strikePenalty * trip.strikes));   // only warnings subtract
 }
 function loadTrips(){
   try { const a = JSON.parse(localStorage.getItem(TRIPS_KEY) || '[]');
-        const cut = Date.now() - SCORE.windowDays*864e5;
-        return a.filter(t => t.t >= cut); }
+        const cut = Date.now() - SCORE.windowDays*864e5; return a.filter(t => t.t >= cut); }
   catch { return []; }
 }
 function windowScore(trips){ let s=0,m=0; for (const t of trips){ s+=t.score*t.miles; m+=t.miles; } return m>0 ? s/m : null; }
 function rankFor(score){ if (score==null) return null; return RANKS.find(r => score>=r.lo && score<r.hi) || RANKS[RANKS.length-1]; }
+// standing rank = 90-day score rank, dropped one tier for each 3-strike day still in the window
+function effectiveRank(){
+  const base = rankFor(windowScore(loadTrips()));
+  if (!base) return null;
+  return RANKS[Math.max(0, RANKS.indexOf(base) - demotionDays())];
+}
 
 function tripEnd(){
   const sc = tripScoreNow();
   const miles = trip ? trip.totalM : 0;
-  const bestM = trip ? trip.bestStreakM : 0;
-  const before = rankFor(windowScore(loadTrips()));
+  const before = effectiveRank();
   if (sc != null && miles >= SCORE.minMiles){
     try {
       const a = loadTrips(); a.push({ t: Date.now(), score: sc, miles: +miles.toFixed(3) });
       localStorage.setItem(TRIPS_KEY, JSON.stringify(a.slice(-400)));
       localStorage.setItem(MILES_KEY, String((+(localStorage.getItem(MILES_KEY)||0)) + miles));
-      if (bestM > +(localStorage.getItem(STREAK_KEY)||0)) localStorage.setItem(STREAK_KEY, bestM.toFixed(3));
     } catch {}
   }
   trip = null;
-  const after = rankFor(windowScore(loadTrips()));
+  const after = effectiveRank();
   renderRank(sc);
   if (sc != null) countUp($('rpScore'), sc);
   if (after && (!before || RANKS.indexOf(after) > RANKS.indexOf(before))) rankUp(after);
@@ -888,37 +945,47 @@ function rankUp(r){
   say(`Rank up. You made ${r.name}.`);
   setTimeout(() => b.classList.remove('glow'), 2800);
 }
+function updateTrig(){   // gauge centers mirror the current triggers
+  if (!$('alertTrig')) return;
+  $('alertTrig').innerHTML = '+' + opt.warnMph + '<span>' + opt.warnSec + 's</span>';
+  $('warnTrig').innerHTML  = '+' + opt.alarmMph + '<span>' + opt.alarmSec + 's</span>';
+}
 function renderRank(lastScore){
+  updateTrig();
   const trips = loadTrips();
   const ws = windowScore(trips);
-  const r = rankFor(ws);
+  const base = rankFor(ws);
+  const r = effectiveRank();
   const badge = $('rpBadge');
+  const today = strikesToday();
   if (!r){
     badge.src = RANK_BADGE.bronze; badge.style.opacity = '.3'; badge.className = '';
     $('rpRank').textContent = 'Unranked'; $('rpRank').style.color = '#8a95c0';
     $('rpSub').textContent = 'Complete a drive to earn your rank';
     $('rpScore').textContent = (lastScore != null ? lastScore : '--');
     $('rpScoreL').textContent = 'LAST TRIP';
-    $('rpFill').style.width = '0%'; $('rpMiles').textContent = ''; $('rpNext').textContent = '';
+    $('rpFill').style.width = '0%'; $('rpMiles').textContent = '';
+    $('rpNext').textContent = today ? today + '/' + SCORE.strikesPerDemotion + ' today' : '';
+    $('rpNext').style.color = today >= SCORE.strikesPerDemotion ? '#ff7a7a' : (today ? '#ffb27a' : '');
     return;
   }
+  const demoted = RANKS.indexOf(r) < RANKS.indexOf(base);
   badge.style.opacity = '1';
   badge.src = RANK_BADGE[r.metal];
   badge.className = (r.key === 'ace' ? 'ace' : '');
   $('rpRank').textContent = r.name; $('rpRank').style.color = r.color;
-  $('rpSub').textContent = '90-day rank';
+  $('rpSub').textContent = demoted ? 'rank dropped - a 3-warning day' : '90-day rank';
   $('rpScoreL').textContent = 'LAST TRIP';
   $('rpScore').textContent = (lastScore != null ? lastScore : (trips.length ? trips[trips.length-1].score : '--'));
   $('rpFill').style.background = r.color;
-  const idx = RANKS.indexOf(r);
+  const idx = RANKS.indexOf(base);
   if (idx < RANKS.length-1){
-    const pct = Math.max(4, Math.min(100, Math.round(100*(ws - r.lo)/(r.hi - r.lo))));
-    $('rpFill').style.width = pct + '%';
-    $('rpNext').textContent = Math.max(1, Math.ceil(r.hi - ws)) + ' pts to ' + RANKS[idx+1].name;
-  } else { $('rpFill').style.width = '100%'; $('rpNext').textContent = 'Top rank'; }
+    $('rpFill').style.width = Math.max(4, Math.min(100, Math.round(100*(ws - base.lo)/(base.hi - base.lo)))) + '%';
+  } else { $('rpFill').style.width = '100%'; }
   const miles = Math.round(+(localStorage.getItem(MILES_KEY)||0));
-  const streak = +(localStorage.getItem(STREAK_KEY)||0);
-  $('rpMiles').textContent = miles.toLocaleString() + ' mi logged' + (streak >= 0.1 ? '  ·  best clean ' + streak.toFixed(1) + ' mi' : '');
+  $('rpMiles').textContent = miles.toLocaleString() + ' mi logged';
+  $('rpNext').textContent = today + '/' + SCORE.strikesPerDemotion + ' warnings today';
+  $('rpNext').style.color = today >= SCORE.strikesPerDemotion ? '#ff7a7a' : (today ? '#ffb27a' : '');
 }
 async function keepAwake() {
   try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
@@ -949,7 +1016,7 @@ $('go').addEventListener('click', () => watchId == null ? start() : stop());
 $('tVoice').addEventListener('click', () => { opt.voice = !opt.voice; save(); paint(); });
 $('tWarn').addEventListener('click', () => { opt.warn = !opt.warn; save(); paint(); });
 $('tLead').addEventListener('click', () => { opt.lead = !opt.lead; save(); paint(); });
-for (const id of ['warnSec', 'warnMph', 'alarmSec', 'alarmMph']) $(id).addEventListener('input', () => { opt[id] = +$(id).value; $(id + 'V').textContent = opt[id]; save(); });
+for (const id of ['warnSec', 'warnMph', 'alarmSec', 'alarmMph']) $(id).addEventListener('input', () => { opt[id] = +$(id).value; $(id + 'V').textContent = opt[id]; save(); updateTrig(); });
 for (const b of document.querySelectorAll('#gender button')) b.addEventListener('click', () => { opt.gender = b.dataset.g; save(); paint(); pickVoice(); sample(); });   // preview right away
 $('test').addEventListener('click', sample);
 $('openSet').addEventListener('click', () => $('sheet').showModal());
@@ -1105,8 +1172,8 @@ function speedAlert(level, by) {
   const a = ALERTS[level === 2 ? 3 : 1];
   buzz(a.buzz);
   const ms = chime(a.notes, a.vol);
-  const words = level === 2 ? `Slow down now! You are ${by} miles per hour over the limit.`
-                            : `Slow down. You are ${by} over the limit of ${announced}.`;
+  const words = level === 2 ? `Slow down now. You are ${by} over the limit.`
+                            : `Heads up, you're ${by} over.`;
   setTimeout(() => say(words), ms + 80);
 }
 
