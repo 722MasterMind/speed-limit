@@ -130,9 +130,11 @@ dialog::backdrop{background:#000a}
 .gal img.bg{object-fit:cover;filter:blur(22px) brightness(.55) saturate(1.2);transform:scale(1.15)}   /* soft fill behind the full photo */
 .gal img.on{opacity:1}
 .gal .mini{position:absolute;top:8px;right:8px;box-shadow:0 4px 14px #0009;transition:background .2s}
-.sign.spAlert .gal .mini{background:#ff7ac4}   /* alert: pink */
-.sign.spWarn  .gal .mini{background:#ff4242}   /* warning: red */
+.sign.spAlert .gal .mini{background:#ff8f8f}   /* alert: red at ~50% */
+.sign.spWarn  .gal .mini{background:#ff2424}   /* warning: full red */
 .sign.spAlert .gal .mini b,.sign.spWarn .gal .mini b{color:#111}   /* keep the number legible on the colour */
+/* the primary window only ever shows the logo/photos + the corner sign — never the big centre sign */
+.sign>.sign-in>small,.sign>.sign-in>#limit{display:none!important}
 .msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;line-height:1;
   opacity:0;pointer-events:none;transition:opacity .35s,background .5s;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .msg.show{opacity:1}
@@ -342,7 +344,7 @@ body.alarm::after{opacity:.4;animation:vig 1.6s ease-in-out infinite}
 {
 const $ = id => document.getElementById(id);
 // Bump this with every change so you can tell at a glance which version a phone is running.
-const APP_VERSION = 'v2.2 · build 2026-12-02.22';
+const APP_VERSION = 'v2.2 · build 2026-12-02.23';
 // Public map servers. overpass-api.de now turns away many browsers (error 406), so there are several backups.
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -788,7 +790,7 @@ function onFix(p) {
   $('ringA').classList.toggle('trip', !!alertTripped);
   $('ringW').classList.toggle('trip', !!warnTripped);
   document.body.classList.toggle('alarm', !!warnTripped);
-  $('sign').classList.toggle('spAlert', level === 1);        // corner sign: pink on an alert, red on a warning
+  $('sign').classList.toggle('spAlert', level === 1);        // corner sign: half-red on an alert, full red on a warning
   $('sign').classList.toggle('spWarn',  level === 2);
   if (warnTripped) { if (!warnEpisode || nowSp - lastStrike > 45000) { warnEpisode = true; lastStrike = nowSp; recordStrike(); } }
   else warnEpisode = false;
